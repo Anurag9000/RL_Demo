@@ -63,7 +63,10 @@
       "started_utc": "2026-11-28T19:38:08Z",
       "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-validation-traces",
       "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-validation.json",
-      "status": "running"
+      "status": "interrupted_without_result",
+      "partial_trace_count": 98,
+      "exit_receipt": null,
+      "interruption_note": "PID disappeared before a JSON result or traceback; partial traces and Gazebo logs were preserved. Cause not established. Retry is pending."
     },
     {
       "name": "seed438",
