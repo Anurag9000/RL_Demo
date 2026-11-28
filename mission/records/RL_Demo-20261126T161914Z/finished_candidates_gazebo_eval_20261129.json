@@ -1,6 +1,6 @@
 {
   "schema": "waffle_gazebo_candidate_evaluation_v1",
-  "status": "heldout_test_pending",
+  "status": "heldout_test_running",
   "host": "gpu2 H100 NVL",
   "created_utc": "2026-11-28T19:13:30Z",
   "protocol": {
@@ -103,10 +103,14 @@
   "test_runs": [
     {
       "name": "seed436",
-      "status": "pending",
+      "status": "running",
       "episodes": 500,
       "split": "test",
-      "evaluation_seed": 2436
+      "evaluation_seed": 2436,
+      "pid": 726300,
+      "wrapper_pid": 726294,
+      "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-test-traces",
+      "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-test.json"
     },
     {
       "name": "seed438",
