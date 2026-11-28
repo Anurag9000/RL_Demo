@@ -13,8 +13,38 @@
     "humans": 4,
     "native_action": true,
     "deterministic_policy": true,
-    "selection_rule": "Choose by validation success rate, then lower collision rate, then lower timeout rate, then lower success-only navigation time. Keep the 500-case test split reserved for one final frozen candidate. No tuning after test evaluation.",
-    "metrics": ["success_rate", "collision_rate", "timeout_rate", "success_ci95", "collision_ci95", "mean_reward_undiscounted", "mean_path_m", "mean_time_s", "success_only_navigation_time", "success_only_path_length", "intrusion_s", "straight_line_spl", "rotation_rad", "min_human_clearance_m", "min_wall_clearance_m", "gate_intervention_fraction", "paper_itr", "paper_sd_m", "scenario_ids", "trace_offline_parity"]
+    "selection_rule": "Both eligible checkpoints were frozen before validation. Compare validation descriptively, then run the reserved 500-case test split once for each of these two predeclared checkpoints, as explicitly requested. Do not tune or select any later model based on test outcomes.",
+    "metrics": [
+      "success_rate",
+      "collision_rate",
+      "timeout_rate",
+      "success_ci95",
+      "collision_ci95",
+      "mean_reward_undiscounted",
+      "mean_path_m",
+      "mean_time_s",
+      "success_only_navigation_time",
+      "success_only_path_length",
+      "intrusion_s",
+      "straight_line_spl",
+      "rotation_rad",
+      "min_human_clearance_m",
+      "min_wall_clearance_m",
+      "gate_intervention_fraction",
+      "paper_itr",
+      "paper_sd_m",
+      "scenario_ids",
+      "trace_offline_parity"
+    ],
+    "test_plan": {
+      "scene_split": "test",
+      "episodes_per_candidate": 500,
+      "candidates": [
+        "seed436",
+        "seed438"
+      ],
+      "post_test_tuning": "prohibited"
+    }
   },
   "artifacts": {
     "worker_sha256": "095521529c74cb135c7be804c21a374d7db4299a3928b3b47d0825479fe7e9aa",
