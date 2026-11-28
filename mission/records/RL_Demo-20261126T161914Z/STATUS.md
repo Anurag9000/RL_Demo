@@ -725,3 +725,7 @@ Both corrected regime trainers are alive at update14 / 3,600 transitions each; e
 ## 2026-11-28T06:30:31Z consolidated check
 
 Both corrected 250k regime runs remain alive at update16 / 4,080 transitions each; each advanced 2 updates / 480 transitions since the previous check. Remaining budget is 245,920 transitions per run. Update10 remains the latest persisted checkpoint. Last-window reward means were -22.1 randomized and -24.0 nonrandomized; no quality inference. GPU0 free VRAM 31,541 MiB, GPU1 38,364 MiB; utilization not queried. Next check no earlier than 06:40:31Z.
+
+## 2026-11-28T18:53:59Z current status and ETA
+
+Corrected regime pair remains 2 total / 0 finished / 2 live. Randomized seed445 is update238 / 57,360 of 250,000 transitions (192,640 remaining), latest checkpoint 00230; nonrandomized seed446 is update242 / 58,320 (191,680 remaining), latest checkpoint 00240. From the previous check to now, observed rates were 1.194 and 1.216 transitions/s/run. Linear remaining budget estimate: 44.8 hours for seed445 and 43.8 for seed446, in parallel; later projected completion about 2026-11-30 15:42 UTC / 21:12 IST. This is not an ETA for convergence, evaluation, or full mission. One legacy trainer seed437 remains live at update871 / 209,280 transitions. Seed436 completed at 250,320 with exit0. Seed438 has no process and a final 249,600-transition summary; no exit receipt found. GPU0 free VRAM 44,549 MiB and GPU1 55,035 MiB; utilization not queried.

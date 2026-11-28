@@ -499,14 +499,81 @@
         }
       },
       "interpretation": "Two updates / 480 transitions per run since last check. No new checkpoint; no quality inference."
+    },
+    {
+      "timestamp_utc": "2026-11-28T18:53:59Z",
+      "free_vram_mib": {
+        "gpu0": 44549,
+        "gpu1": 55035
+      },
+      "gpu_utilization_queried": false,
+      "trainers": {
+        "paper_randomized_gpu0_seed445_corrected_20261128": {
+          "pid": 443504,
+          "status": "alive",
+          "update_index": 238,
+          "transitions": 57360,
+          "requested_transitions": 250000,
+          "remaining_transitions": 192640,
+          "latest_checkpoint_update": 230,
+          "latest_checkpoint_sha256": "467de1e9d4226079c9b19bca3587df86feb8c065d8e017ca9fd215fc3d7ceea9",
+          "training_state_sha256": "0f69ecc5851070b4da506614ad619675c3e16dd697f38b76e0f2e469fefb4964",
+          "reward_last_window": -22.0
+        },
+        "paper_nonrandomized_gpu1_seed446_corrected_20261128": {
+          "pid": 443505,
+          "status": "alive",
+          "update_index": 242,
+          "transitions": 58320,
+          "requested_transitions": 250000,
+          "remaining_transitions": 191680,
+          "latest_checkpoint_update": 240,
+          "latest_checkpoint_sha256": "9332645d3c7c90a45513db9f9b2424f29552ea78e4b40a210cb4a73c838576b",
+          "training_state_sha256": "d7ce6be51937212114ca4bb8699b370e778203fbc9ca0891320f188c2673222c",
+          "reward_last_window": -23.3
+        }
+      },
+      "legacy_trainers": {
+        "seed436": {
+          "status": "completed",
+          "exit_code": 0,
+          "finished_utc": "2026-11-28T08:04:19Z",
+          "updates": 522,
+          "transitions": 250320
+        },
+        "seed437": {
+          "pid": 2042362,
+          "status": "alive",
+          "update_index": 871,
+          "transitions": 209280,
+          "reward_last_progress": -25.67876371383667,
+          "latest_checkpoint_update": 860
+        },
+        "seed438": {
+          "status": "process_absent_summary_complete_exit_receipt_missing",
+          "updates": 260,
+          "transitions": 249600
+        }
+      },
+      "elapsed_from_prior_check_seconds": 44608,
+      "observed_interval_rates_transitions_per_second": {
+        "seed445": 1.1943,
+        "seed446": 1.2159
+      },
+      "linear_budget_eta_hours_remaining": {
+        "seed445": 44.8,
+        "seed446": 43.8
+      },
+      "projected_later_completion_utc": "2026-11-30T15:42:00Z",
+      "eta_caveat": "Transition budget only, based on one long interval; does not estimate convergence or evaluation."
     }
   ],
   "host": "H100",
-  "phase": "Corrected regime training alive at update16 / 4080 transitions each; checkpoint10 remains latest; training budget ETA ~87h/run at observed average.",
+  "phase": "Corrected seed445/446 runs live at updates238/242 (~58k transitions each); observed 44-45h remain for their transition budgets. Legacy seed436 completed, seed437 live, seed438 summary-complete without exit receipt.",
   "polling": {
     "gpu_utilization_queried": false,
-    "last_consolidated_health_check_utc": "2026-11-28T06:30:31Z",
-    "next_check_not_before_utc": "2026-11-28T06:40:31Z"
+    "last_consolidated_health_check_utc": "2026-11-28T18:53:59Z",
+    "next_check_not_before_utc": "2026-11-28T19:03:59Z"
   },
   "previous_workloads": "seed436, seed437 and seed438 were left untouched",
   "published_kakarot_github_commit": "12b9ca28c2079d9dc875edcb13297d1d92782e3e",
@@ -699,11 +766,12 @@
       "status": "alive",
       "launch_pid": 443490,
       "stdout": "logs/paper_randomized_gpu0_seed445_corrected_20261128.stdout",
-      "last_update_index": 16,
-      "last_transitions": 4080,
-      "persisted_checkpoint_update": 10,
+      "last_update_index": 238,
+      "last_transitions": 57360,
+      "persisted_checkpoint_update": 230,
       "training_state_updates_counter": 11,
-      "remaining_transitions": 245920
+      "remaining_transitions": 192640,
+      "latest_checkpoint_sha256": "467de1e9d4226079c9b19bca3587df86feb8c065d8e017ca9fd215fc3d7ceea9"
     },
     {
       "run_id": "paper_nonrandomized_gpu1_seed446_corrected_20261128",
@@ -719,11 +787,12 @@
       "status": "alive",
       "launch_pid": 443491,
       "stdout": "logs/paper_nonrandomized_gpu1_seed446_corrected_20261128.stdout",
-      "last_update_index": 16,
-      "last_transitions": 4080,
-      "persisted_checkpoint_update": 10,
+      "last_update_index": 242,
+      "last_transitions": 58320,
+      "persisted_checkpoint_update": 240,
       "training_state_updates_counter": 11,
-      "remaining_transitions": 245920
+      "remaining_transitions": 191680,
+      "latest_checkpoint_sha256": "9332645d3c7c90a45513db9f9b2424f29552ea78e4b40a210cb4a73c838576b"
     }
   ],
   "recovery_artifacts": {
@@ -731,5 +800,24 @@
     "serialized_state_test": "torch.load on CPU succeeded for both; schema waffle_learner_v1; model/optimizer/RNG present",
     "resume_smoke": "not yet performed",
     "recovery_unit_test": "test_waffle_training_state.py passed Adam/optimizer/RNG round-trip and deterministic next update; real Gazebo continuation smoke not performed."
+  },
+  "legacy_trainers": {
+    "seed436": {
+      "status": "completed",
+      "exit_code": 0,
+      "updates": 522,
+      "transitions": 250320
+    },
+    "seed437": {
+      "status": "alive",
+      "update_index": 871,
+      "transitions": 209280,
+      "pid": 2042362
+    },
+    "seed438": {
+      "status": "finished_summary_no_exit_receipt",
+      "updates": 260,
+      "transitions": 249600
+    }
   }
 }
