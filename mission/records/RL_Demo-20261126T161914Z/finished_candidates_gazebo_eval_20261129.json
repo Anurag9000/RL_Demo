@@ -1,0 +1,60 @@
+{
+  "schema": "waffle_gazebo_candidate_evaluation_v1",
+  "status": "validation_running",
+  "host": "gpu2 H100 NVL",
+  "created_utc": "2026-11-28T19:13:30Z",
+  "protocol": {
+    "simulator": "Gazebo Harmonic using native TurtleBot3 Waffle Pi SDF",
+    "profile": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/mission/profiles/waffle_gazebo_illustrative_safe_clearance_diverse_v5_500x3.json",
+    "profile_sha256": "84557d48d8b92f589ccf62e2b719510ccfdaa83a27c970d42659d4cf94b494e7",
+    "scene_split": "validation",
+    "episodes_per_candidate": 500,
+    "workers_per_candidate": 8,
+    "humans": 4,
+    "native_action": true,
+    "deterministic_policy": true,
+    "selection_rule": "Choose by validation success rate, then lower collision rate, then lower timeout rate, then lower success-only navigation time. Keep the 500-case test split reserved for one final frozen candidate. No tuning after test evaluation.",
+    "metrics": ["success_rate", "collision_rate", "timeout_rate", "success_ci95", "collision_ci95", "mean_reward_undiscounted", "mean_path_m", "mean_time_s", "success_only_navigation_time", "success_only_path_length", "intrusion_s", "straight_line_spl", "rotation_rad", "min_human_clearance_m", "min_wall_clearance_m", "gate_intervention_fraction", "paper_itr", "paper_sd_m", "scenario_ids", "trace_offline_parity"]
+  },
+  "artifacts": {
+    "worker_sha256": "095521529c74cb135c7be804c21a374d7db4299a3928b3b47d0825479fe7e9aa",
+    "model_sdf_sha256": "08d476778d05a94666ac1f05345d9dde18a581466ce7d6f8c7f66ee7436d482e",
+    "detector_sha256": "1b62e50d9bcb954975bda28610e09921e8bde94216b0a291a704a579690b6324"
+  },
+  "candidates": [
+    {
+      "name": "seed436",
+      "checkpoint": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/experiments/waffle_safe_clearance_gpu1_ppo_seed436_v5_recovery1_20261127/checkpoints/00499.pt",
+      "checkpoint_sha256": "0e7c0b451a7f8c86532ee1e32636b3511d40c00b7565625abb20b8856283ccea",
+      "training_transitions": 250320,
+      "training_updates": 522,
+      "evaluation_seed": 1436,
+      "pid": 472703,
+      "started_utc": "2026-11-28T19:38:08Z",
+      "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-validation-traces",
+      "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-validation.json",
+      "status": "running"
+    },
+    {
+      "name": "seed438",
+      "checkpoint": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/experiments/waffle_pretrained_transfer_seed438_rand41665_v5_250k_20261127/checkpoints/00259.pt",
+      "checkpoint_sha256": "cd1d8c7839abd0b06abe041f766d5958c2775a011365c4489e68b91b3f94bb54",
+      "training_transitions": 249600,
+      "training_updates": 260,
+      "evaluation_seed": 1438,
+      "pid": 526203,
+      "started_utc": "2026-11-28T19:42:34Z",
+      "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed438-validation-traces",
+      "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed438-validation.json",
+      "status": "running"
+    }
+  ],
+  "limitations": [
+    "The profile is illustrative and uncalibrated, not measured Waffle hardware fidelity.",
+    "The generated four-human scenarios are not the paper's ORCA circle-crossing scenarios.",
+    "The robot uses differential-drive Waffle Pi dynamics and native action limits, while the paper assumes holonomic motion and 80 discrete actions.",
+    "The evaluator mean_reward is an undiscounted sum and must not be compared numerically with the paper's discounted cumulative reward.",
+    "Repository paper ITR/SD metrics follow a separate forecast-intrusion definition; they are not the paper's visible-setting discomfort frequency."
+  ],
+  "startup_note": "An initial invocation with --waffle-init-cartesian was rejected by the CLI before creating a Gazebo world; the training-only flag was removed and both current runs passed model loading and began writing truth traces."
+}
