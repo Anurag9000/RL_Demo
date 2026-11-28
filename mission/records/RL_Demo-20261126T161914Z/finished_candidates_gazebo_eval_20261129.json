@@ -1,6 +1,6 @@
 {
   "schema": "waffle_gazebo_candidate_evaluation_v1",
-  "status": "heldout_test_running_seed438",
+  "status": "complete",
   "host": "gpu2 H100 NVL",
   "created_utc": "2026-11-28T19:13:30Z",
   "protocol": {
@@ -87,9 +87,10 @@
       "started_utc": "2026-11-28T19:42:34Z",
       "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed438-validation-traces",
       "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed438-validation.json",
-      "status": "validation_interrupted_partial",
+      "status": "test_completed",
       "partial_trace_count": 161,
-      "interruption_note": "Intentionally stopped after 161/500 traces to prioritize the directly requested held-out test evaluation; partial artifacts preserved."
+      "interruption_note": "Intentionally stopped after 161/500 traces to prioritize the directly requested held-out test evaluation; partial artifacts preserved.",
+      "test_result": "seed438_test_results_20261129.json"
     }
   ],
   "limitations": [
@@ -132,11 +133,30 @@
     },
     {
       "name": "seed438",
-      "status": "running",
+      "status": "completed",
       "episodes": 500,
       "split": "test",
       "evaluation_seed": 2438,
-      "pid": 1229738
+      "pid": 1229738,
+      "result_file": "seed438_test_results_20261129.json",
+      "result_sha256": "cde2f43aa515fbb90ccc521126365974d749705139f0d8a6905c0a16e484396f",
+      "outcomes": {
+        "Collision": 500
+      },
+      "success_rate": 0.0,
+      "collision_rate": 1.0,
+      "timeout_rate": 0.0,
+      "success_ci95": [
+        4.336808689942018e-19,
+        0.007624340461552241
+      ],
+      "collision_ci95": [
+        0.9923756595384479,
+        1.0
+      ],
+      "trace_count": 500,
+      "trace_parity": true
     }
-  ]
+  ],
+  "interpretation": "Both frozen checkpoints had 0/500 successes and 500/500 collisions on the held-out illustrative Gazebo test bank. Offline truth-trace parity passed for both. Treat this as a severe failure of the current policies under this profile; it is not a reproduction of the paper benchmark."
 }
