@@ -1,6 +1,6 @@
 {
   "schema": "waffle_gazebo_candidate_evaluation_v1",
-  "status": "validation_running",
+  "status": "heldout_test_pending",
   "host": "gpu2 H100 NVL",
   "created_utc": "2026-11-28T19:13:30Z",
   "protocol": {
@@ -13,7 +13,7 @@
     "humans": 4,
     "native_action": true,
     "deterministic_policy": true,
-    "selection_rule": "Both eligible checkpoints were frozen before validation. Compare validation descriptively, then run the reserved 500-case test split once for each of these two predeclared checkpoints, as explicitly requested. Do not tune or select any later model based on test outcomes.",
+    "selection_rule": "Both eligible checkpoints were frozen before any evaluation. Run the reserved 500-case test split once for each predeclared checkpoint, sequentially. Do not tune or select a later model based on test outcomes.",
     "metrics": [
       "success_rate",
       "collision_rate",
@@ -63,7 +63,7 @@
       "started_utc": "2026-11-28T19:38:08Z",
       "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-validation-traces",
       "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-validation.json",
-      "status": "retry_scheduled_after_seed438",
+      "status": "validation_interrupted_partial",
       "partial_trace_count": 98,
       "exit_receipt": null,
       "interruption_note": "PID disappeared before a JSON result or traceback; partial traces and Gazebo logs were preserved. Cause not established. Retry is pending.",
@@ -73,7 +73,8 @@
         "seed": 1436,
         "scheduler_pid": 654178,
         "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed436-retry-validation.json"
-      }
+      },
+      "retry_status": "not_started_superseded_by_direct_test"
     },
     {
       "name": "seed438",
@@ -86,7 +87,9 @@
       "started_utc": "2026-11-28T19:42:34Z",
       "trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed438-validation-traces",
       "json_path": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/finished_candidates_20261129/seed438-validation.json",
-      "status": "running"
+      "status": "validation_interrupted_partial",
+      "partial_trace_count": 161,
+      "interruption_note": "Intentionally stopped after 161/500 traces to prioritize the directly requested held-out test evaluation; partial artifacts preserved."
     }
   ],
   "limitations": [
@@ -96,5 +99,21 @@
     "The evaluator mean_reward is an undiscounted sum and must not be compared numerically with the paper's discounted cumulative reward.",
     "Repository paper ITR/SD metrics follow a separate forecast-intrusion definition; they are not the paper's visible-setting discomfort frequency."
   ],
-  "startup_note": "An initial invocation with --waffle-init-cartesian was rejected by the CLI before creating a Gazebo world; the training-only flag was removed and both current runs passed model loading and began writing truth traces."
+  "startup_note": "An initial invocation with --waffle-init-cartesian was rejected by the CLI before creating a Gazebo world; the training-only flag was removed and both current runs passed model loading and began writing truth traces.",
+  "test_runs": [
+    {
+      "name": "seed436",
+      "status": "pending",
+      "episodes": 500,
+      "split": "test",
+      "evaluation_seed": 2436
+    },
+    {
+      "name": "seed438",
+      "status": "pending",
+      "episodes": 500,
+      "split": "test",
+      "evaluation_seed": 2438
+    }
+  ]
 }

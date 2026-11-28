@@ -200,3 +200,4 @@
 {"utc":"2026-11-28T19:15:07Z","action":"predeclare_test_split","split":"test","episodes_per_candidate":500,"candidates":["seed436","seed438"],"post_test_tuning":"prohibited"}
 {"utc":"2026-11-28T19:19:44Z","action":"validation_interrupted","candidate":"seed436","pid":472703,"completed_traces":98,"expected_episodes":500,"result_json":false,"cause":"unknown; no traceback/exit receipt","partial_artifacts":"preserved"}
 {"utc":"2026-11-28T19:22:42Z","action":"schedule_validation_retry","candidate":"seed436","scheduler_pid":654178,"waits_for_pid":526203,"then_runs":"seed436-retry","workers":8}
+{"utc":"2026-11-28T19:25:53Z","action":"switch_to_heldout_test","validation_partial":{"seed436":98,"seed438":161},"test_candidates":["seed436","seed438"],"episodes_each":500,"split":"test","execution":"sequential"}
