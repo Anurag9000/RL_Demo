@@ -158,5 +158,17 @@
       "trace_parity": true
     }
   ],
-  "interpretation": "Both frozen checkpoints had 0/500 successes and 500/500 collisions on the held-out illustrative Gazebo test bank. Offline truth-trace parity passed for both. Treat this as a severe failure of the current policies under this profile; it is not a reproduction of the paper benchmark."
+  "interpretation": "Both frozen checkpoints had 0/500 successes and 500/500 collisions on the held-out illustrative Gazebo test bank. Offline truth-trace parity passed for both. Treat this as a severe failure of the current policies under this profile; it is not a reproduction of the paper benchmark.",
+  "trace_archives": {
+    "seed436": {
+      "file": "artifacts/seed436_test_truth_traces_20261129.tar.gz",
+      "sha256": "cb5cecc2367421b124e71ea1c7194133aa6f8729480272d2e81103857f3bca74",
+      "episodes": 500
+    },
+    "seed438": {
+      "file": "artifacts/seed438_test_truth_traces_20261129.tar.gz",
+      "sha256": "883ae2697c8a6aeb9c6e7cafa09a2cf2f55c2c039392acf8a2b5ab034d9a996c",
+      "episodes": 500
+    }
+  }
 }
