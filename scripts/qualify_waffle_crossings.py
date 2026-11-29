@@ -32,7 +32,7 @@ def reference_action(world):
     if world.obstacle_policy:
         # Account for departures from dwell: extrapolating a stationary
         # person at a turnaround misses the next crossing.
-        times = np.arange(.25, 8.01, .25)
+        times = np.arange(.25, 16.01, .25)
         people = []
         pos = humans.copy()
         route = world.route.copy()
@@ -54,7 +54,7 @@ def reference_action(world):
         robot = origin + np.minimum(times*move,np.linalg.norm(delta))[:,None]*direction
         move_clearance = np.linalg.norm(people-robot[:,None],axis=-1)-world.radius-world.cfg.robot.radius
         wait_clearance = np.linalg.norm(people-origin,axis=-1)-world.radius-world.cfg.robot.radius
-        if move_clearance.min() < .12 and wait_clearance.min() >= move_clearance.min():
+        if move_clearance.min() < .18 and wait_clearance.min() >= move_clearance.min():
             move = 0.
     elif np.any(clearance < .12):
         move = 0.
