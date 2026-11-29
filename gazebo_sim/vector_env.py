@@ -283,7 +283,8 @@ class PerWorld:
         path=turn=0.
         collision=intervened=False
         contact=human_overlap=wall_overlap=False
-        last_h=np.asarray(self.state['humans'])
+        initial_humans=np.asarray(self.state['humans'])
+        last_h=initial_humans
         rect=self.static_rect
         for _ in range(self.substeps):
             if collision:
@@ -319,7 +320,7 @@ class PerWorld:
             path+=state['path'];turn+=state['turn']
             prev,last_h=p,h
         self.steps+=1
-        self.human_velocity=(last_h-np.asarray(self.previous_humans))/self.cfg.env.time_step
+        self.human_velocity=(last_h-initial_humans)/self.cfg.env.time_step
         self.truth_robot_trace.append(np.asarray(prev[:2],dtype=np.float64).copy())
         self.truth_human_trace.append(np.asarray(last_h,dtype=np.float64).copy())
         self.truth_time_trace.append(float(self.state['time']))
@@ -520,7 +521,6 @@ class GazeboVecEnv(VecEnv):
         goals=[]
         for i,(w,p) in enumerate(zip(self.worlds,pos)):
             if active[i]:
-                w.previous_humans=p.copy()
                 goals.append(w.next_human_goals(p))
             else:
                 goals.append(w.current_human_goals)
