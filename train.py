@@ -187,7 +187,13 @@ def main():
 				profile_contract(algo_args) if native_resume else None)
 			if native_resume:
 				check_gst_identity(manifest.get('waffle_gst_identity'),getattr(algo_args,'waffle_gst_identity',None))
-			actor_critic.load_state_dict(load_weights(load_path,'cpu'), strict=True)
+			weights = load_weights(load_path,'cpu')
+			if algo_args.waffle_init_cartesian and actor_critic.base.obstacle_linear is not None:
+				for key in ('base.obstacle_linear.weight', 'base.forecast_linear.weight'):
+					if key in weights:
+						raise ValueError('Expected the original Cartesian checkpoint')
+					weights[key] = actor_critic.state_dict()[key]
+			actor_critic.load_state_dict(weights, strict=True)
 			print("Loaded the following checkpoint:", load_path)
 
 

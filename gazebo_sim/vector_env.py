@@ -20,7 +20,8 @@ from rl.vec_env import VecEnv
 from rl.vec_env.vec_pretext_normalize import VecPretextNormalize
 from waffle_pi.spaces import spaces
 from waffle_pi.native import native_twist
-from waffle_pi.safety import safe_command,scan_coverage
+from waffle_pi.safety import directional_command,safe_command,scan_coverage
+from waffle_pi.obstacle_scan import SECTORS,scan_features,scan_points
 from waffle_pi.detector_engine import DetectorEngine
 from waffle_pi.scan_geometry import ScanGeometry
 from waffle_pi.tracking import Tracker,TrajectoryHistory
@@ -30,6 +31,7 @@ from waffle_pi.scene import scene_tensors,constrain_human_step
 from waffle_pi.quality import navigation_reward
 from waffle_pi.paper_metrics import intrusion_metrics
 from waffle_pi.human_dynamics import update_human_goals
+from waffle_pi.static_route import StaticRoute
 from .world import validate_gazebo_profile,source_digest,write_case
 from .worker import Worker
 
@@ -40,6 +42,7 @@ class PerWorld:
         self.profile=config.fidelity
         self.human_dynamics=self.profile.get('human_dynamics')
         self.g=self.profile['gazebo']
+        self.obstacle_policy=self.g.get('obstacle_policy',False)
         self.laser=self.profile['laser']
         self.root=Path(root)/str(index)
         self.root.mkdir(parents=True,exist_ok=True)
@@ -72,6 +75,14 @@ class PerWorld:
         self.episode+=1
         self.scenario=scenario
         self.goal=np.asarray(scenario['robot_goal'],np.float32)
+        self.rectangles=scenario.get('rectangles_m',self.profile['scene']['rectangles_m'])
+        self.static_rect=torch.as_tensor(self.rectangles,dtype=torch.float32).reshape(-1,4)
+        if self.obstacle_policy:
+            self.static_route=StaticRoute(self.goal,self.rectangles,self.cfg.sim.arena_size,.49)
+        self.episode_gate_steps=0
+        self.episode_reward=0.
+        self.episode_min_human=self.episode_min_static=math.inf
+        self.first_failure=None
         self.radius=np.asarray([h['radius'] for h in scenario['humans']],np.float32)
         self.speed=np.asarray([h['speed'] for h in scenario['humans']],np.float32)
         self.routes=np.asarray([h['waypoints'] for h in scenario['humans']],np.float32)
@@ -85,6 +96,10 @@ class PerWorld:
         self.last_stamp=self.used_stamp=-math.inf
         self.last_sim_time=-math.inf
         self.scan=None
+        self.commands=[]
+        self.forecasts=[]
+        self.episode_terms={}
+        self.detection_overflows=0
         self.points=None
         self.fault=True
         self.reset_recurrent=True
@@ -111,7 +126,7 @@ class PerWorld:
                     f.write(json.dumps(event,allow_nan=False)+'\n')
                 if not retryable or attempt==1:
                     raise
-        if self.state['contact'] or not self.state['floor_contact_observed']:
+        if self.state['contact'] or self.state.get('tilt',False) or not self.state['floor_contact_observed']:
             raise RuntimeError('Initial Gazebo contact qualification failed')
         self.ingest(self.state)
         self.truth_robot_trace=[np.asarray(self.state['truth'][:2],dtype=np.float64)]
@@ -160,7 +175,11 @@ class PerWorld:
             self.scan=(raw,frame)
             try:
                 detector_start=time.perf_counter()
-                points=self.detector.detect(raw,frame['min'],frame['max'])
+                if self.g.get('sim_no_return_clear') and np.isposinf(raw).all():
+                    self.detector.reset()
+                    points=np.empty((0,2),dtype=np.float32)
+                else:
+                    points=self.detector.detect(raw,frame['min'],frame['max'])
                 self.timing['detector_s']+=time.perf_counter()-detector_start
                 x,y,heading=pose
                 c,s=math.cos(heading),math.sin(heading)
@@ -189,8 +208,11 @@ class PerWorld:
                 self.history.clear()
             self.used_stamp=self.last_stamp
             points=self.points[np.linalg.norm(self.points-xy,axis=-1)<=self.cfg.robot.sensor_range]
+            if self.obstacle_policy:
+                points=points[np.argsort(np.linalg.norm(points-xy,axis=-1),kind='stable')]
             reused=self.tracker.update(points,self.last_stamp)
-            self.fault=self.tracker.overflow
+            self.detection_overflows+=int(self.tracker.overflow)
+            self.fault=self.tracker.overflow and not self.obstacle_policy
             if not self.fault:
                 r=self.tracker.pos-xy
                 valid=self.tracker.seen&(np.linalg.norm(r,axis=-1)<=self.cfg.robot.sensor_range)
@@ -204,11 +226,24 @@ class PerWorld:
         self.reset_recurrent=previous_fault or self.fault
         hist,mask=self.history.sample(self.last_stamp)
         v=self.state['twist'][0]
-        return dict(robot_node=np.asarray([[x,y,self.cfg.robot.radius,*self.goal,self.cfg.robot.v_pref,theta%(2*math.pi)]],np.float32),
+        obs=dict(robot_node=np.asarray([[x,y,self.cfg.robot.radius,*self.goal,self.cfg.robot.v_pref,theta%(2*math.pi)]],np.float32),
                     temporal_edges=np.asarray([[v*math.cos(theta),v*math.sin(theta)]],np.float32),
                     spatial_edges=np.tile(rel,(1,6)),visible_masks=valid,
                     detected_human_num=np.asarray([max(1,int(valid.sum()))],np.float32),
                     gst_history=hist[0],gst_history_mask=mask[0])
+        if self.obstacle_policy:
+            raw,f=self.scan
+            if self.g.get('sim_no_return_clear'):
+                raw=np.where(np.isposinf(raw),f['max'],raw)
+            points=scan_points(raw,f['angle_min'],f['angle_step'],f['min'],f['max'],
+                               offset=self.laser_offset())
+            coverage=(0<=self.state['time']-f['stamp']<=.5 and
+                      scan_coverage(raw,f['angle_step'],f['min'],f['max']))
+            obs['obstacle_scan']=scan_features(points,f['max'],coverage)
+        return obs
+
+    def laser_offset(self):
+        return tuple(self.laser[k] for k in ('offset_x','offset_y','yaw'))
 
     def guard(self,requested):
         raw,f=self.scan
@@ -221,6 +256,19 @@ class PerWorld:
         fresh=(not self.fault and self.points is not None and 0<=self.state['time']-f['stamp']<=.5
                and scan_coverage(raw,f['angle_step'],f['min'],f['max']))
         mv,mw=self.state['twist']
+        if self.g.get('obstacle_policy',False):
+            scan_fresh=(0<=self.state['time']-f['stamp']<=.5)
+            # The request producer fails closed on a perception fault, independently
+            # of the raw-scan stopping envelope.
+            v_out,w_out=(0.,0.) if self.fault else (v,w)
+            cmd,reason=directional_command(v_out,w_out,raw,f['min'],f['max'],
+                fresh=scan_fresh,armed=True,estop=False,angle_min=f['angle_min'],
+                angle_increment=f['angle_step'],offset=self.laser_offset(),
+                measured_speed=mv,measured_angular=mw,**self.cfg.waffle_safety)
+            blocked=bool(self.fault or not np.allclose(cmd,requested,atol=1e-7,rtol=0))
+            self.gate_reason='person_observation' if self.fault else reason
+            return cmd,blocked
+        self.gate_reason='legacy_gate'
         cmd=safe_command(v,w,raw,f['min'],f['max'],fresh=fresh,armed=True,estop=False,
                          measured_speed=mv,measured_angular=mw,**self.cfg.waffle_safety)
         blocked=not fresh or (cmd==(0.,0.) and (v!=0. or w!=0.))
@@ -250,7 +298,7 @@ class PerWorld:
             np.asarray(self.state['truth'][:2]),self.goal,self.cfg.robot.radius,
             float(self.profile['scene']['arena_half_extent_m']),self.policy_tick,
             float(self.cfg.env.time_step),self.human_dynamics,self.rng,
-            rectangles=self.profile['scene']['rectangles_m'])
+            rectangles=getattr(self,'rectangles',self.profile['scene']['rectangles_m']))
         self.current_human_goals=goals.astype(np.float32)
         self.policy_tick+=1
         self.human_goal_change_count+=changed
@@ -302,10 +350,11 @@ class PerWorld:
         requested=native_twist(latent,self.cfg.waffle_limits)
         prev=np.asarray(self.state['truth'])
         before=np.linalg.norm(prev[:2]-self.goal)
+        old_cost=self.static_route.next(prev[:2])[1] if self.obstacle_policy else before
         clearance=wall=math.inf
         path=turn=0.
         collision=intervened=False
-        contact=human_overlap=wall_overlap=False
+        contact=tilt=human_overlap=wall_overlap=False
         initial_humans=np.asarray(self.state['humans'])
         last_h=initial_humans
         rect=self.static_rect
@@ -323,7 +372,13 @@ class PerWorld:
                         torch.as_tensor(self.radius),self.cfg.sim.arena_size,rect)
             hv=((new_h-old_h)/self.gate_dt).tolist()
             t0=time.perf_counter()
-            state=self.worker.step(self.physics_iterations,*cmd,hv,blocked)
+            # A partial intervention may authorize a turn. The worker's stop
+            # bit flushes the motor delay queue and must not erase that turn.
+            state=self.worker.step(self.physics_iterations,*cmd,hv,blocked and cmd==(0.,0.))
+            if self.obstacle_policy:
+                reason='collision' if collision else self.gate_reason
+                self.commands.append((state['time'],*requested,*cmd,*state['twist'],
+                                      blocked,reason))
             self.timing['physics_ipc_s']+=time.perf_counter()-t0
             self.state=state
             self.ingest(state)
@@ -337,9 +392,14 @@ class PerWorld:
             wall=min(wall,float(disk_clearance(torch.as_tensor(p[:2],dtype=torch.float32),self.cfg.robot.radius,
                                 self.cfg.sim.arena_size,rect)))
             contact|=bool(state['contact'])
+            tilt|=bool(state.get('tilt',False))
             wall_overlap|=wall<=0.
             human_overlap|=clearance<0.
-            collision=contact or wall_overlap or human_overlap
+            collision=contact or tilt or wall_overlap or human_overlap
+            if collision and self.first_failure is None:
+                self.first_failure=dict(time=state['time'],worker_contact=contact,tilt=tilt,
+                                        static_overlap=wall_overlap,human_overlap=human_overlap,
+                                        contact_entities=state.get('contact_entities',[]))
             path+=state['path'];turn+=state['turn']
             prev,last_h=p,h
         self.steps+=1
@@ -363,11 +423,41 @@ class PerWorld:
         if self.profile.get('reward'):
             reward=float(navigation_reward(*[torch.tensor(x) for x in (before,dist,clearance,wall,turn,intervened)],
                                      self.cfg.env.time_step,self.profile['reward']))
-        if outcome:
+        if self.obstacle_policy:
+            new_cost=self.static_route.next(prev[:2])[1]
+            # Bounded discounted potential difference rewards progress around a
+            # block and telescopes across safe waits and temporary detours.
+            profile=self.profile['reward']
+            potential_before=-min(6.,old_cost)
+            potential_after=0. if outcome else -min(6.,new_cost)
+            dt=self.cfg.env.time_step
+            terms=dict(progress=profile['progress']*(self.args.gamma*potential_after-potential_before),
+                       time=-profile['time']*dt,turn=-profile['turn']*turn**2/dt,
+                       intervention=-profile['intervention']*intervened*dt,
+                       human_clearance=-profile['human_clearance']*max(0.,profile['human_margin']-clearance)*dt,
+                       wall_clearance=-profile['wall_clearance']*max(0.,profile['wall_margin']-wall)*dt,
+                       terminal={0:0.,1:self.cfg.reward.success_reward,2:self.cfg.reward.collision_penalty,3:0.}[outcome])
+            reward=sum(terms.values())
+        elif outcome:
             reward={1:self.cfg.reward.success_reward,2:self.cfg.reward.collision_penalty,3:0.}[outcome]
         metrics=dict(outcome=outcome,**paper,intervened=intervened,last_clearance=clearance,last_static_clearance=wall,
-                     last_worker_contact=contact,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
+                     last_worker_contact=contact,last_worker_tilt=tilt,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
                      last_goal_distance=before,last_goal_distance_after=dist,last_path=path,last_turn=turn)
+        if self.obstacle_policy:
+            self.episode_reward+=reward
+            self.episode_gate_steps+=int(intervened)
+            self.episode_min_human=min(self.episode_min_human,clearance)
+            self.episode_min_static=min(self.episode_min_static,wall)
+            for key,value in terms.items():
+                self.episode_terms[key]=self.episode_terms.get(key,0.)+value
+        if outcome and self.obstacle_policy:
+            row=dict(steps=self.steps,reward=self.episode_reward,gate_steps=self.episode_gate_steps,
+                     reward_terms=self.episode_terms,first_failure=self.first_failure,
+                     min_human_clearance=self.episode_min_human,min_static_clearance=self.episode_min_static,scenario=self.scenario.get('id'),family=self.scenario.get('family','legacy'),
+                     detector_overflows=self.detection_overflows,metrics={
+                         k:v for k,v in metrics.items() if k not in paper},substeps=self.commands)
+            with (self.root/'episode_diagnostics.jsonl').open('a') as stream:
+                stream.write(json.dumps(row,allow_nan=False)+'\n')
         obs=self.observe()
         self.timing['step_s']+=time.perf_counter()-start
         self.timing['steps']+=1
@@ -399,6 +489,12 @@ class GazeboVecEnv(VecEnv):
             if len(set(ids))!=len(ids):
                 raise ValueError('Evaluation scenarios must have unique IDs')
         self.order=self.rng.permutation(len(self.cases))
+        if args.waffle_eval_episodes and self.profile['gazebo'].get('obstacle_policy'):
+            groups={}
+            for i in self.order:
+                groups.setdefault(self.cases[i]['family'],[]).append(i)
+            self.order=np.asarray([group[j] for j in range(max(map(len,groups.values())))
+                                   for group in groups.values() if j<len(group)])
         self.cursor=np.arange(self.n)
         self.case_ids=np.zeros(self.n,dtype=np.int64)
         self.eval_quotas=None
@@ -445,6 +541,9 @@ class GazeboVecEnv(VecEnv):
         obs=spaces.Dict(dict(robot_node=box((1,7)),temporal_edges=box((1,2)),
                       spatial_edges=box((self.h,12)),visible_masks=box((self.h,)),
                       detected_human_num=box((1,))))
+        if self.profile['gazebo'].get('obstacle_policy'):
+            obs.spaces['obstacle_scan']=box((SECTORS+1,))
+            obs.spaces['forecast_valid']=box((self.h,))
         super().__init__(self.n,obs,box((2,)))
         self.actions=None
         self.pinned={}
@@ -496,6 +595,15 @@ class GazeboVecEnv(VecEnv):
         self.eval_quotas=quotas.copy()
         self.eval_finished[:]=False
 
+    def record_forecasts(self, position, visible, history, history_mask, forecast, mask):
+        from waffle_pi.forecast_metrics import constant_velocity
+        arrays=[x.detach().cpu().numpy() for x in (
+            position,visible,forecast[..., :2],mask[...,0],
+            constant_velocity(history,self.cfg.sim.predict_steps),history_mask[:,:, -2:].bool().all(dim=(2,3)))]
+        for i,w in enumerate(self.worlds):
+            if not self.eval_finished[i]:
+                w.forecasts.append(tuple(x[i].copy() for x in arrays))
+
     def _save_eval_trace(self,lane,scenario_index,scenario_id,episode_number,metrics):
         world=self.worlds[lane]
         robot=np.asarray(world.truth_robot_trace,dtype=np.float32)
@@ -529,6 +637,10 @@ class GazeboVecEnv(VecEnv):
                 online_sd_valid=np.asarray(sd_valid,dtype=np.bool_),
                 online_sd_m=np.asarray(float(sd_value) if sd_valid else 0.,dtype=np.float64))
         os.replace(tmp,path)
+        if world.obstacle_policy:
+            from waffle_pi.forecast_metrics import score_forecasts
+            scores=score_forecasts(world.forecasts,humans)
+            path.with_suffix('.forecast.json').write_text(json.dumps(scores,allow_nan=False)+'\n')
 
     def reset(self):
         cases=[self._case(i) for i in range(self.n)]

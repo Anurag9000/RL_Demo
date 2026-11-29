@@ -46,8 +46,6 @@ def run(args):
         env=make_vec_envs(args.env_name,args.seed,1,args.gamma,None,device,
                          True,config=config,pretext_wrapper=True)
     try:
-        model=Policy(env.observation_space.spaces,env.action_space,
-                     base=config.robot.policy,base_kwargs=args).to(device)
         from .checkpoints import check_gst_identity,load_weights
         from .native import check_checkpoint,profile_contract
         manifest=check_checkpoint(args.load_path,args.waffle_native_action,
@@ -56,6 +54,11 @@ def run(args):
         if manifest.get('waffle_gazebo_image_id') and manifest['waffle_gazebo_image_id']!=getattr(args,'waffle_gazebo_image_id',None):
             raise ValueError('Gazebo container image differs from the training manifest')
 
+        for key in ('use_self_attn','use_hr_attn'):
+            if key in manifest:
+                setattr(args,key,manifest[key])
+        model=Policy(env.observation_space.spaces,env.action_space,
+                     base=config.robot.policy,base_kwargs=args).to(device)
         model.load_state_dict(load_weights(args.load_path,device),strict=True)
         model.eval()
         obs=env.reset()
@@ -125,7 +128,10 @@ def run(args):
                         if args.waffle_gazebo:
                             paper_itr=float(venv.paper_itr[i])
                             paper_sd=float(venv.paper_sd_m[i])
+                            case=venv.cases[int(venv.last_scenario[i])]
                             episode.update(worker_contact=bool(venv.last_worker_contact[i]),
+                                worker_tilt=bool(venv.last_worker_tilt[i]),
+                                outcome=int(codes[i]),scenario_family=case.get('family','legacy'),
                                 human_envelope_overlap=bool(venv.last_human_overlap[i]),
                                 wall_envelope_overlap=bool(venv.last_wall_overlap[i]),
                                 paper_itr=paper_itr,
@@ -180,8 +186,20 @@ def run(args):
             result['gate_episode_fraction']=sum(e['gate_fraction']>0 for e in episode_metrics)/len(episode_metrics)
             if args.waffle_gazebo:
                 result['collision_signals']={key:sum(e[key] for e in episode_metrics)
-                    for key in ('worker_contact','human_envelope_overlap','wall_envelope_overlap')}
-                result['worker_contact_includes_tilt']=True
+                    for key in ('worker_contact','worker_tilt','human_envelope_overlap','wall_envelope_overlap')}
+                result['worker_contact_includes_tilt']=not args.waffle_obstacle_policy
+                result['scenario_families']={}
+                for family in sorted({e['scenario_family'] for e in episode_metrics}):
+                    rows=[e for e in episode_metrics if e['scenario_family']==family]
+                    n=len(rows)
+                    reached=sum(e['success'] for e in rows)
+                    crashed=sum(e['outcome']==2 for e in rows)
+                    result['scenario_families'][family]=dict(episodes=n,
+                        success_rate=reached/n,collision_rate=crashed/n,
+                        p05_min_human_clearance_m=float(np.quantile([e['min_human_clearance_m'] for e in rows],.05)),
+                        p05_min_wall_clearance_m=float(np.quantile([e['min_wall_clearance_m'] for e in rows],.05)),
+                        mean_paper_itr=float(np.mean([e['paper_itr'] for e in rows])),
+                        mean_straight_line_spl=float(np.mean([e['straight_line_spl'] for e in rows])))
                 from .paper_metrics import aggregate_intrusion_metrics
                 pooled=aggregate_intrusion_metrics([{
                     'paper_itr':e['paper_itr'],
@@ -196,6 +214,17 @@ def run(args):
                 from .offline_metrics import score_trace_directory,verify_and_apply_offline_metrics
                 trace_dir=env.venv.eval_trace_dir
                 offline=score_trace_directory(trace_dir)
+                forecast_totals=Counter()
+                for path in sorted(trace_dir.glob('*.forecast.json')):
+                    forecast_totals.update(json.loads(path.read_text()))
+                if args.waffle_obstacle_policy:
+                    if len(list(trace_dir.glob('*.forecast.json')))!=len(episode_metrics):
+                        raise RuntimeError('Missing forecast scoring for avoidance evaluation')
+                    paired=forecast_totals['paired_forecasts']
+                    result['forecast_quality']={**forecast_totals,
+                        'match_distance_m':.5,
+                        **{f'{mode}_{metric}_m':forecast_totals[f'{mode}_{metric}_sum_m']/paired if paired else None
+                           for mode in ('gst','cv','persistence') for metric in ('ade','fde')}}
                 paper_itr,paper_sd=verify_and_apply_offline_metrics(episode_metrics,offline,pooled)
                 result['mean_paper_itr']=paper_itr
                 result['mean_paper_itr_percent']=100.0*paper_itr
@@ -207,6 +236,7 @@ def run(args):
                     'pooled_sd_m':offline['pooled_sd_m'],'intrusion_steps':offline['intrusion_steps'],
                     'episode_steps':offline['episode_steps']}
         if getattr(args,'waffle_gst_identity',None):
+            result['forecast_mode']=args.waffle_forecast_mode
             result['gst_identity']=args.waffle_gst_identity
             result['checkpoint_gst_identity']=manifest.get('waffle_gst_identity')
         if getattr(args,'waffle_gazebo_image_id',None):

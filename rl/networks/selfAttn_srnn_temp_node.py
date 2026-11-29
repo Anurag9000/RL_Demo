@@ -323,6 +323,12 @@ class selfAttn_merge_SRNN(nn.Module):
         self.critic_linear = init_(nn.Linear(hidden_size, 1))
         robot_size = 9
         self.robot_linear = nn.Sequential(init_(nn.Linear(robot_size, 256)), nn.ReLU()) # todo: check dim
+        self.obstacle_linear = None
+        if 'obstacle_scan' in obs_space_dict:
+            self.obstacle_linear = nn.Linear(obs_space_dict['obstacle_scan'].shape[0], 256, bias=False)
+            nn.init.zeros_(self.obstacle_linear.weight)
+            self.forecast_linear = nn.Linear(1, 256, bias=False)
+            nn.init.zeros_(self.forecast_linear.weight)
         self.human_node_final_linear=init_(nn.Linear(self.output_size,2))
 
         if self.args.use_self_attn:
@@ -353,9 +359,13 @@ class selfAttn_merge_SRNN(nn.Module):
             seq_length = self.seq_length
             nenv = self.nenv // self.nminibatch
 
-        robot_node = reshapeT(inputs['robot_node'], seq_length, nenv)
-        temporal_edges = reshapeT(inputs['temporal_edges'], seq_length, nenv)
-        spatial_edges = reshapeT(inputs['spatial_edges'], seq_length, nenv)
+        robot, temporal, spatial = (inputs[k] for k in ('robot_node', 'temporal_edges', 'spatial_edges'))
+        if self.obstacle_linear is not None:
+            from waffle_pi.obstacle_scan import body_frame
+            robot, temporal, spatial = body_frame(robot, temporal, spatial, inputs['visible_masks'])
+        robot_node = reshapeT(robot, seq_length, nenv)
+        temporal_edges = reshapeT(temporal, seq_length, nenv)
+        spatial_edges = reshapeT(spatial, seq_length, nenv)
 
         # to prevent errors in old models that does not have sort_humans argument
         if not hasattr(self.args, 'sort_humans'):
@@ -378,27 +388,25 @@ class selfAttn_merge_SRNN(nn.Module):
         robot_states = self.robot_linear(robot_states)
 
 
-        # attention modules
-        if self.args.sort_humans:
-            # human-human attention
-            if self.args.use_self_attn:
-                spatial_attn_out=self.spatial_attn(spatial_edges, detected_human_num).view(seq_length, nenv, self.human_num, -1)
-            else:
-                spatial_attn_out = spatial_edges
-            output_spatial = self.spatial_linear(spatial_attn_out)
-
-            # robot-human attention
-            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, detected_human_num)
+        if self.obstacle_linear is not None:
+            robot_states = robot_states + self.obstacle_linear(reshapeT(inputs['obstacle_scan'], seq_length, nenv))[:, :, None]
+        attention_mask = detected_human_num if self.args.sort_humans else human_masks
+        spatial_attn_out = spatial_edges
+        if self.args.use_self_attn:
+            spatial_attn_out = self.spatial_attn(spatial_edges, attention_mask).view(
+                seq_length, nenv, self.human_num, -1)
+        output_spatial = self.spatial_linear(spatial_attn_out)
+        visible = reshapeT(inputs['visible_masks'], seq_length, nenv).bool()
+        if self.obstacle_linear is not None:
+            output_spatial = output_spatial + self.forecast_linear(
+                reshapeT(inputs['forecast_valid'], seq_length, nenv)[..., None])
+        if getattr(self.args, 'use_hr_attn', True):
+            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, attention_mask)
         else:
-            # human-human attention
-            if self.args.use_self_attn:
-                spatial_attn_out = self.spatial_attn(spatial_edges, human_masks).view(seq_length, nenv, self.human_num, -1)
-            else:
-                spatial_attn_out = spatial_edges
-            output_spatial = self.spatial_linear(spatial_attn_out)
-
-            # robot-human attention
-            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, human_masks)
+            weights = visible[..., None]
+            hidden_attn_weighted = (output_spatial * weights).sum(dim=2, keepdim=True) / weights.sum(dim=2, keepdim=True).clamp_min(1)
+        if self.obstacle_linear is not None:
+            hidden_attn_weighted = hidden_attn_weighted * visible.any(dim=-1, keepdim=True)[..., None]
 
 
         # Do a forward pass through GRU

@@ -15,7 +15,7 @@ from geometry_msgs.msg import Twist, TwistStamped
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from nav_msgs.msg import Odometry
-from .safety import safe_command,scan_coverage
+from .safety import directional_command,safe_command,scan_coverage
 
 
 class Gate(Node):
@@ -83,6 +83,14 @@ class Gate(Node):
             fresh=False
         # The diagnostic publisher can show the authorized command without
         # ever sending it to the hardware. Arming changes the output topic.
+        if self.args.directional_gate:
+            v_w,_=directional_command(cmd.linear.x,cmd.angular.z,self.scan.ranges,
+                self.scan.range_min,self.scan.range_max,fresh=fresh,armed=True,estop=self.estop,
+                angle_min=self.scan.angle_min,angle_increment=self.scan.angle_increment,
+                offset=self.args.laser_offset,measured_speed=self.odom.twist.twist.linear.x,
+                measured_angular=self.odom.twist.twist.angular.z,**self.params)
+            self.publish(*v_w)
+            return
         v,w = safe_command(cmd.linear.x,cmd.angular.z,
                            self.scan.ranges,self.scan.range_min,self.scan.range_max,
                            fresh=fresh,armed=True,estop=self.estop,
@@ -96,7 +104,15 @@ def main():
     parser.add_argument('--arm',action='store_true')
     parser.add_argument('--stamped',action='store_true',help='Use TwistStamped final command')
     parser.add_argument('--safety-calibration',default=None)
+    parser.add_argument('--directional-gate',action='store_true')
+    parser.add_argument('--fidelity-profile')
     args,ros_args = parser.parse_known_args()
+    if args.directional_gate:
+        from .fidelity import read_profile
+        if not args.fidelity_profile:
+            parser.error('--directional-gate requires LiDAR extrinsics from a fidelity profile')
+        profile,_=read_profile(args.fidelity_profile,require_measured=args.arm)
+        args.laser_offset=tuple(profile['laser'][k] for k in ('offset_x','offset_y','yaw'))
     args.safety_params={}
     if args.safety_calibration:
         with open(args.safety_calibration) as handle:
@@ -110,6 +126,8 @@ def main():
     if args.arm and (not args.safety_calibration or data.get('supervised_validated') is not True
                       or data.get('firmware_watchdog_tested') is not True):
         raise RuntimeError("Motor output requires a separate supervised safety commissioning record")
+    if args.arm and args.directional_gate and data.get('directional_gate_supervised_validated') is not True:
+        raise RuntimeError("Directional motor output requires directional stopping measurements")
     rclpy.init(args=ros_args)
     node = Gate(args)
     try:

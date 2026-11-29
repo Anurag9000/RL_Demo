@@ -41,6 +41,8 @@ def validate_gazebo_profile(profile,measured=False):
     no_return_clear=g.get('sim_no_return_clear',False)
     if type(no_return_clear) is not bool or (measured and no_return_clear):
         raise ValueError('Simulated no-return handling requires an illustrative Gazebo profile')
+    if type(g.get('obstacle_policy',False)) is not bool:
+        raise ValueError('obstacle_policy must be boolean')
     if no_return_clear and not g.get('worker_sha256'):
         raise ValueError('Simulated no-return handling requires a pinned worker')
     if measured and (not g.get('physics_calibration_record') or not g.get('model_sha256') or not g.get('worker_sha256') or not g.get('safety_sha256')):
@@ -101,7 +103,7 @@ def person(world,i,h,g):
 def training_world(source,profile,scenario):
     g=validate_gazebo_profile(profile)
     scene=profile['scene']
-    root=build(source,scene['arena_half_extent_m'],g['physics_dt'],scene['rectangles_m'])
+    root=build(source,scene['arena_half_extent_m'],g['physics_dt'],scenario.get('rectangles_m',scene['rectangles_m']))
     world=root.find('world')
     robot=world.find("model[@name='"+MODEL+"']")
     start=scenario['robot_start']

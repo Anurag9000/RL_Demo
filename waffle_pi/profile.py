@@ -43,6 +43,10 @@ def configure(config, args):
         if args.waffle_require_measured and not args.waffle_safety_calibration:
             raise ValueError('Separate measured safety record required')
         config.fidelity,args.waffle_fidelity_sha=read_profile(args.waffle_fidelity_profile,args.waffle_require_measured)
+        if (not args.waffle_gazebo and
+                (config.fidelity.get('gazebo',{}).get('obstacle_policy') or
+                 any(case.get('rectangles_m') for case in config.fidelity.get('scene',{}).get('scenarios',[])))):
+            raise ValueError('Obstacle policy and per-case geometry require native Gazebo')
         if args.waffle_require_measured and not config.fidelity.get('scene'):
             raise ValueError('Measured mode requires explicit surveyed scenarios')
         if args.waffle_require_measured and not args.waffle_gazebo and (not config.fidelity.get('detector_bins') or config.fidelity['detector_bins'][-1]['range_m'][1]<args.waffle_sensor_range):
@@ -76,6 +80,7 @@ def configure(config, args):
             import os
             if not worker.is_file() or not os.access(worker,os.X_OK) or not math.isfinite(args.waffle_gazebo_timeout) or args.waffle_gazebo_timeout<=0:
                 raise ValueError('Build native Gazebo worker and set positive timeout')
+            args.waffle_obstacle_policy=g.get('obstacle_policy',False)
             args.waffle_gazebo_worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest()
             image=os.environ.get('WAFFLE_GAZEBO_PODMAN_IMAGE')
             if image:

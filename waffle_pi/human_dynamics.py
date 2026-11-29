@@ -55,10 +55,12 @@ def _valid_candidate(candidate,index,positions,goals,radii,robot_position,
             return False
         if np.linalg.norm(candidate-goals[j])<separation:
             return False
-    for xmin,xmax,ymin,ymax in rectangles:
+    from .static_route import clear_segment
+    for xmin,ymin,xmax,ymax in rectangles:
         if xmin-margin<=candidate[0]<=xmax+margin and ymin-margin<=candidate[1]<=ymax+margin:
             return False
-    return True
+    inflated=rectangles+np.array([-margin,-margin,margin,margin])
+    return clear_segment(positions[index],candidate,inflated)
 
 
 def update_human_goals(positions,goals,radii,robot_position,robot_goal,
@@ -93,7 +95,7 @@ def update_human_goals(positions,goals,radii,robot_position,robot_goal,
     if isinstance(max_attempts,bool) or int(max_attempts)!=max_attempts or max_attempts<1:
         raise ValueError('max_attempts must be a positive integer')
     rect=np.asarray(rectangles,dtype=np.float64).reshape(-1,4)
-    if not np.isfinite(rect).all() or (rect[:,0]>rect[:,1]).any() or (rect[:,2]>rect[:,3]).any():
+    if not np.isfinite(rect).all() or (rect[:,:2]>=rect[:,2:]).any():
         raise ValueError('static rectangle coordinates must be finite')
     interval_steps=round(cfg['random_goal_change_interval_s']/policy_dt) if cfg['random_goal_change_interval_s'] else 0
     if cfg['random_goal_changing'] and (interval_steps<1 or abs(interval_steps*policy_dt-cfg['random_goal_change_interval_s'])>1e-7):

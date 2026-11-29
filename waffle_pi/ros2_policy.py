@@ -21,6 +21,9 @@ from rclpy.duration import Duration
 from rclpy.qos import qos_profile_sensor_data
 from geometry_msgs.msg import PoseArray, PoseStamped, TwistStamped
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import LaserScan
+from .obstacle_scan import SECTORS, scan_features, scan_points
+from .safety import scan_coverage
 from tf2_ros import Buffer, TransformListener
 from .tracking import Tracker, TrajectoryHistory
 from .dynamics import DriveLimits, command_twist
@@ -55,18 +58,28 @@ class Shadow(Node):
         obs_spaces={'robot_node':box((1,7)),'temporal_edges':box((1,2)),
                 'spatial_edges':box((self.n,12)),'visible_masks':box((self.n,)),
                 'detected_human_num':box((1,))}
-        self.model=Policy(obs_spaces,box((2,)),base='selfAttn_merge_srnn',base_kwargs=policy_args).to(self.device)
         from .checkpoints import check_gst_identity,gst_checkpoint_identity,load_weights,load_gst_args
         manifest=check_checkpoint(opts.checkpoint,opts.waffle_native_action,
             dict(waffle_speed=opts.speed,waffle_angular_speed=opts.angular_speed,
                  waffle_radius=opts.radius,waffle_sensor_range=opts.sensor_range,
                  waffle_humans=opts.humans,gst_adjacent_mask=opts.gst_adjacent_mask)
             if opts.waffle_native_action else None)
+        self.obstacle_policy=bool(manifest.get('waffle_obstacle_policy',False))
+        self.forecast_mode=manifest.get('waffle_forecast_mode','gst')
+        if self.obstacle_policy and not manifest.get('waffle_fidelity_sha'):
+            raise ValueError('Obstacle policy requires recorded LiDAR extrinsics')
+        if self.obstacle_policy:
+            obs_spaces.update(obstacle_scan=box((SECTORS+1,)),forecast_valid=box((self.n,)))
+        for key in ('use_self_attn','use_hr_attn'):
+            if key in manifest:
+                setattr(policy_args,key,manifest[key])
+        self.model=Policy(obs_spaces,box((2,)),base='selfAttn_merge_srnn',base_kwargs=policy_args).to(self.device)
         if manifest.get('waffle_fidelity_sha'):
             from .fidelity import read_profile
             if not opts.fidelity_profile:
                 raise ValueError('Checkpoint requires its fidelity profile')
-            _,digest=read_profile(opts.fidelity_profile,opts.enable_requests)
+            profile,digest=read_profile(opts.fidelity_profile,opts.enable_requests)
+            self.laser_offset=tuple(profile['laser'][k] for k in ('offset_x','offset_y','yaw'))
             if digest!=manifest['waffle_fidelity_sha']:
                 raise ValueError('Deployment fidelity profile hash mismatch')
         if manifest.get('waffle_gazebo') and opts.enable_requests:
@@ -89,7 +102,9 @@ class Shadow(Node):
                      'human_human_edge_rnn':torch.zeros(1,1,policy_args.human_human_edge_rnn_size,device=self.device)}
         self.masks=torch.zeros(1,1,device=self.device)
         self.tracker=Tracker(self.n)
-        self.odom=self.goal=self.detections=None
+        self.odom=self.goal=self.detections=self.scan=None
+        if self.obstacle_policy:
+            self.create_subscription(LaserScan,'/scan',self.on_scan,qos_profile_sensor_data)
         self.odom_at=self.det_at=-float('inf')
         self.last_stamp=-float('inf')
         self.tf=Buffer()
@@ -101,6 +116,9 @@ class Shadow(Node):
         self.pub=self.create_publisher(TwistStamped,topic,1)
         self.create_timer(.25,self.tick)
         self.get_logger().warning('Request mode; independent Pi gate required' if opts.enable_requests else 'Shadow mode; no motor requests')
+
+    def on_scan(self,msg):
+        self.scan=msg
 
     def on_odom(self,msg):
         self.odom,self.odom_at=msg,time.monotonic()
@@ -184,8 +202,10 @@ class Shadow(Node):
             if not np.isfinite(points).all():
                 raise ValueError('Invalid person detection coordinates')
             points=points[np.linalg.norm(points-xy,axis=-1)<=self.opts.sensor_range]
+            if self.obstacle_policy:
+                points=points[np.argsort(np.linalg.norm(points-xy,axis=-1),kind='stable')]
             reused=self.tracker.update(points,stamp)
-            if self.tracker.overflow:
+            if self.tracker.overflow and not self.obstacle_policy:
                 raise RuntimeError("Unassociated detections exceed available track slots")
             rel=self.tracker.pos-xy
             seen=self.tracker.seen & (np.linalg.norm(rel,axis=-1)<=self.opts.sensor_range)
@@ -194,6 +214,12 @@ class Shadow(Node):
             mask=torch.as_tensor(seen,device=self.device)
             pred,valid=self.gst.forward(torch.as_tensor(history,device=self.device),
                                         torch.as_tensor(history_mask,device=self.device))
+            if self.forecast_mode=='persistence':
+                valid=torch.zeros_like(valid)
+            elif self.forecast_mode=='constant_velocity':
+                from .forecast_metrics import constant_velocity
+                pred=constant_velocity(torch.as_tensor(history,device=self.device),5)
+                valid=torch.as_tensor(history_mask[:,:, -2:],device=self.device).bool().all(dim=2)
             relative=torch.as_tensor(rel,device=self.device)
             relative=torch.where(mask[:,None],relative,15.)
             features=relative.repeat(1,6)
@@ -209,6 +235,16 @@ class Shadow(Node):
                  'spatial_edges':features[order][None],
                  'visible_masks':mask[order][None],
                  'detected_human_num':mask.sum().clamp_min(1).float().reshape(1,1)}
+            if self.obstacle_policy:
+                scan=self.scan
+                if scan is None or not self.fresh(scan.header):
+                    raise ValueError('No fresh LiDAR observation')
+                coverage=scan_coverage(scan.ranges,scan.angle_increment,scan.range_min,scan.range_max)
+                points=scan_points(scan.ranges,scan.angle_min,scan.angle_increment,
+                                   scan.range_min,scan.range_max,offset=self.laser_offset)
+                obs['obstacle_scan']=torch.as_tensor(
+                    scan_features(points,scan.range_max,coverage),device=self.device)[None]
+                obs['forecast_valid']=(valid[0].reshape(self.n).bool() & mask)[order][None].float()
             _,action,_,self.hidden=self.model.act(obs,self.hidden,self.masks,deterministic=True)
             self.masks.fill_(1.)
             limits=DriveLimits(max_linear=self.opts.speed,max_angular=self.opts.angular_speed,

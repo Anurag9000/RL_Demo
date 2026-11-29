@@ -60,6 +60,7 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
     gain=m.at("gain").get<Pair>(); dead=m.at("deadband_rad_s").get<Pair>();
     kp=m.at("velocity_kp").get<Pair>(); ki=m.at("velocity_ki").get<Pair>(); torque=m.at("torque_limit_nm").get<Pair>();
     start=cfg.at("start").get<Pose>(); odom=start;
+    radius=m.at("radius_m").get<Pair>(); track=m.at("track_m");
     dt=cfg.at("dt");
     delay=std::llround(m.at("delay_s").get<double>()/dt);
     queue.assign(delay+1,Pair{0,0});
@@ -72,15 +73,15 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
       throw std::runtime_error("invalid simulator command");
     for(auto a:hv) if(!std::isfinite(a[0])||!std::isfinite(a[1])||std::hypot(a[0],a[1])>2.01)
       throw std::runtime_error("invalid human command");
-    requested={(v-.1435*w)/.033,(v+.1435*w)/.033};
-    double scale=std::max({1.,std::abs(requested[0])/(.26/.033),std::abs(requested[1])/(.26/.033)});
+    requested={(v-track*w/2)/radius[0],(v+track*w/2)/radius[1]};
+    double scale=std::max({1.,std::abs(requested[0])*radius[0]/.26,std::abs(requested[1])*radius[1]/.26});
     for(auto &x:requested)x/=scale;
     humanCmd=hv;
     if(stop) {
       requested={0,0};
       std::fill(queue.begin(),queue.end(),Pair{0,0});
     }
-    contact=false; path=turn=0;
+    contact=false; tilted=false; contactEntities.clear(); path=turn=0;
   }
   void PreUpdate(const UpdateInfo &info,EntityComponentManager &ecm) override {
     if(!ready) {
@@ -149,7 +150,7 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
       turn+=std::abs(std::remainder(next[2]-truth[2],2*pi));
     }
     truth=next;haveTruth=true;
-    if(std::abs(p.Rot().Roll())>.25||std::abs(p.Rot().Pitch())>.25)contact=true;
+    if(std::abs(p.Rot().Roll())>.25||std::abs(p.Rot().Pitch())>.25)tilted=true;
     Pair enc;
     for(size_t i=0;i<2;++i) {
       auto q=ecm.Component<c::JointPosition>(joints[i]);
@@ -160,8 +161,8 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
       enc[i]=std::round(q->Data()[0]*4096/(2*pi))*2*pi/4096;
     }
     if(haveEncoder) {
-      double l=(enc[0]-previousEncoder[0])*.033,r=(enc[1]-previousEncoder[1])*.033;
-      double distance=(l+r)/2,angle=(r-l)/.287;
+      double l=(enc[0]-previousEncoder[0])*radius[0],r=(enc[1]-previousEncoder[1])*radius[1];
+      double distance=(l+r)/2,angle=(r-l)/track;
       double scale=std::abs(angle)<1e-8?1.:std::sin(angle/2)/(angle/2);
       odom[0]+=distance*scale*std::cos(odom[2]+angle/2);
       odom[1]+=distance*scale*std::sin(odom[2]+angle/2);
@@ -186,6 +187,9 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
           continue;
         }
         contact=true;
+        auto other=descendant(a,robot,ecm)?b:a;
+        if(std::find(contactEntities.begin(),contactEntities.end(),other)==contactEntities.end())
+          contactEntities.push_back(other);
       }
     }
   }
@@ -213,15 +217,20 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
   }
   json state()const {
     if(!haveEncoder||!haveTruth||humanPose.size()!=humans.size())throw std::runtime_error("missing physics feedback");
+    double left=radius[0]*wheels[0], right=radius[1]*wheels[1];
     return {{"time",simTime},{"truth",truth},{"odom",odom},{"wheels",wheels},
-      {"twist",Pair{.033*(wheels[0]+wheels[1])/2,.033*(wheels[1]-wheels[0])/.287}},
-      {"humans",humanPose},{"contact",contact},{"floor_contact_observed",floorContact},
+      {"twist",Pair{(left+right)/2,(right-left)/track}},
+      {"humans",humanPose},{"contact",contact},{"tilt",tilted},{"contact_entities",contactEntities},{"floor_contact_observed",floorContact},
       {"path",path},{"turn",turn}};
   }
   double simTime=0.,path=0.,turn=0.;
   bool contact=false,floorContact=false;
  private:
   json cfg;
+  Pair radius;
+  double track;
+  bool tilted=false;
+  std::vector<Entity> contactEntities;
   Entity robot=kNullEntity,floor=kNullEntity;
   std::array<Entity,2> joints{};
   std::vector<Entity> humans,robotCollisions;

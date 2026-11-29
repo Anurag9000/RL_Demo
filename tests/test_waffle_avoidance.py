@@ -1,0 +1,62 @@
+import math
+
+import numpy as np
+import torch
+
+from arguments import get_args
+from waffle_pi.forecast_metrics import score_forecasts
+from waffle_pi.human_dynamics import _valid_candidate
+from waffle_pi.obstacle_scan import body_frame, scan_features, scan_points
+from waffle_pi.safety import directional_command
+from waffle_pi.static_route import StaticRoute
+
+
+def test_scan_geometry_and_directional_gate():
+    scan = np.full(360, 3.5)
+    step = math.pi / 180
+    scan[0] = .36  # rear
+    opts = dict(fresh=True, armed=True, estop=False, angle_min=-math.pi,
+                angle_increment=step, offset=(0., 0., 0.))
+    points = scan_points(scan, -math.pi, step, .12, 3.5)
+    features = scan_features(points, 3.5, True)
+    assert np.isclose(features[0], .36/3.5)
+    assert np.isclose(directional_command(.09, 0., scan, .12, 3.5, **opts)[0][0], .09)
+    scan[180] = .42
+    command, reason = directional_command(.09, .2, scan, .12, 3.5, **opts)
+    assert command[0] == 0. and np.isclose(command[1], .2)
+    assert reason == 'translation_envelope'
+    command, reason = directional_command(.09, .2, scan, .12, 3.5,
+                                            measured_speed=.09, **opts)
+    assert command == (0., 0.) and reason == 'braking'
+
+
+def test_body_frame_matches_rotated_translated_scene():
+    initial = torch.tensor([[[1., 2., .25, 2., 2., .10, 0.]]])
+    rotated = torch.tensor([[[5., 6., .25, 5., 7., .10, math.pi/2]]])
+    a = body_frame(initial, torch.tensor([[[.1, 0.]]]), torch.tensor([[[1., 0.]*6]]), torch.tensor([[True]]))
+    b = body_frame(rotated, torch.tensor([[[0., .1]]]), torch.tensor([[[0., 1.]*6]]), torch.tensor([[True]]))
+    for left, right in zip(a, b):
+        torch.testing.assert_close(left, right, atol=1e-6, rtol=0)
+
+
+def test_rectangles_detour_and_human_goal():
+    rect = np.array([[0., 1., 2., 3.]])
+    assert not _valid_candidate(np.array([1.7, 1.4]), 0, np.array([[-1., 2.]]),
+                                 np.zeros((1, 2)), np.array([.25]), np.array([8., 8.]),
+                                 np.array([8., 7.]), .25, 9., 0., rect)
+    assert not _valid_candidate(np.array([3.5, 1.7]), 0, np.array([[-1., 2.]]),
+                                 np.zeros((1, 2)), np.array([.25]), np.array([8., 8.]),
+                                 np.array([8., 7.]), .25, 9., 0., rect)
+    target, distance = StaticRoute([3., 2.], rect, 6., .49).next(np.array([-1., 2.]))
+    assert distance > 4. and target[1] != 2.
+
+
+def test_attention_off_flags_and_forecast_scores():
+    args = get_args(['--no-use_self_attn', '--no-use_hr_attn'])
+    assert not args.use_self_attn and not args.use_hr_attn
+    humans = np.zeros((6, 1, 2))
+    humans[:, 0, 0] = np.arange(6) * .1
+    prediction = humans[1:].transpose(1, 0, 2)
+    scores = score_forecasts([(humans[0], [True], prediction, [True], prediction, [True])], humans)
+    assert scores['paired_forecasts'] == 1
+    assert scores['gst_ade_sum_m'] == 0. and scores['persistence_fde_sum_m'] == .5

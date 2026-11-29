@@ -156,6 +156,16 @@ class VecPretextNormalize(VecEnvWrapper):
                 raise ValueError('Detector history does not match GST checkpoint')
         out_traj, out_mask = self.predict(in_traj,in_mask)
         out_mask = out_mask.bool()
+        if 'obstacle_scan' in O:
+            mode = getattr(self.config.args, 'waffle_forecast_mode','gst')
+            if getattr(self.config.args,'waffle_eval_episodes',0):
+                self.venv.record_forecasts(human_pos, O['visible_masks'], in_traj, in_mask, out_traj, out_mask)
+            if mode == 'persistence':
+                out_mask = torch.zeros_like(out_mask)
+            elif mode == 'constant_velocity':
+                from waffle_pi.forecast_metrics import constant_velocity
+                out_traj = constant_velocity(in_traj, self.config.sim.predict_steps)
+                out_mask = in_mask[:, :, -2:].bool().all(dim=2)
 
         # add penalties if the robot collides with predicted future pos of humans
         # deterministic reward, only uses mu_x, mu_y and a predefined radius
@@ -183,16 +193,21 @@ class VecPretextNormalize(VecEnvWrapper):
         # seems that rews is on cpu
         if getattr(self.config, 'waffle_pi', False):
             reward_future = reward_future.masked_fill(finished, 0.)
+        if 'obstacle_scan' in O:
+            # A frozen prediction is an observation, not an additional collision event.
+            # Actual measured/simulated clearance still contributes to the base reward.
+            reward_future = torch.zeros_like(reward_future)
         reward_future = reward_future.reshape(self.num_envs, 1)
         rews = rews + (reward_future.to(rews.device) if torch.is_tensor(rews) else reward_future.cpu().numpy())
 
         # get observation back to env
         robot_pos = O['robot_node'][:, :, :2].unsqueeze(1)
 
-        # convert from positions in world frame to robot frame
+        # Translate to robot-centered coordinates with axes parallel to odometry.
         out_traj[:, :, :, :2] = out_traj[:, :, :, :2] - robot_pos
 
         # only take mu_x and mu_y
+        forecast_valid = out_mask.squeeze(-1) & O['visible_masks'].bool()
         out_mask = out_mask.repeat(1, 1, self.config.sim.predict_steps * 2)
         new_spatial_edges = out_traj[:, :, :, :2].reshape(self.num_envs, self.max_human_num, -1)
         O['spatial_edges'][:, :, 2:] = torch.where(out_mask, new_spatial_edges, O['spatial_edges'][:, :, 2:])
@@ -215,6 +230,10 @@ class VecPretextNormalize(VecEnvWrapper):
              'detected_human_num': O['detected_human_num'],
 
         }
+
+        if 'obstacle_scan' in O:
+            obs['obstacle_scan'] = O['obstacle_scan']
+            obs['forecast_valid'] = torch.gather(forecast_valid, 1, sorted_idx).float()
 
         self.last_pos = human_pos.detach()
         self.step_counter = self.step_counter + 1

@@ -49,8 +49,20 @@ def scene_tensors(profile,arena,humans,robot_radius,device,split='train',require
     routes=torch.tensor([[h['waypoints'] for h in s['humans']] for s in cases],device=device)
     if starts.shape!=(len(cases),3) or goals.shape!=(len(cases),2) or pos.shape!=(len(cases),humans,2) or routes.ndim!=4 or routes.shape[:2]!=pos.shape[:2] or routes.shape[-1]!=2 or routes.shape[2]<2:
         raise ValueError('Invalid scene tensor shapes')
-    if not all(torch.isfinite(t).all() for t in (starts,goals,pos,rad,speed,routes)) or (rad<=0).any() or (speed<=0).any():
+    if not all(torch.isfinite(t).all() for t in (starts,goals,pos,rad,speed,routes)) or (rad<=0).any() or (speed<0).any():
         raise ValueError('Invalid scenario values')
+    per_case_rectangles = [s.get('rectangles_m',[]) for s in cases]
+    if any(per_case_rectangles):
+        if len(rect):
+            raise ValueError('Per-case rectangles require an empty shared rectangle list')
+        groups = {}
+        for i, rectangles in enumerate(per_case_rectangles):
+            groups.setdefault(tuple(tuple(r) for r in rectangles), []).append(i)
+        for rectangles, indices in groups.items():
+            if rectangles:
+                reduced = dict(scene, rectangles_m=[*scene['rectangles_m'],*rectangles],
+                               scenarios=[{k:v for k,v in cases[i].items() if k!='rectangles_m'} for i in indices])
+                scene_tensors(dict(profile,scene=reduced),arena,humans,robot_radius,device,split)
     if (disk_clearance(starts[:,:2],robot_radius,arena,rect)<=0).any() or (disk_clearance(goals,robot_radius,arena,rect)<=0).any():
         raise ValueError('Robot start/goal intersects geometry')
     if (disk_clearance(pos,rad,arena,rect)<=0).any() or (disk_clearance(routes,rad[:,:,None],arena,rect)<=0).any():

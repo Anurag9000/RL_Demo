@@ -186,11 +186,11 @@ def get_args(argv=None):
                         help='Sequence length')
 
     # use self attn in human states or not
-    parser.add_argument('--use_self_attn', type=bool, default=True,
+    parser.add_argument('--use_self_attn', action=argparse.BooleanOptionalAction, default=True,
                         help='Attention size')
 
     # use attn between humans and robots or not (todo: implment this in network models)
-    parser.add_argument('--use_hr_attn', type=bool, default=True,
+    parser.add_argument('--use_hr_attn', action=argparse.BooleanOptionalAction, default=True,
                         help='Attention size')
 
     # No prediction: for orca, sf, old_srnn, selfAttn_srnn_noPred ablation: 'CrowdSimVarNum-v0',
@@ -251,6 +251,7 @@ def get_args(argv=None):
     parser.add_argument('--cuda-graph-ppo', action='store_true')
     parser.add_argument('--waffle-native-action', action='store_true',
                         help='Train latent forward speed and yaw rate instead of Cartesian velocity')
+    parser.add_argument('--waffle-forecast-mode', choices=('gst','persistence','constant_velocity'), default='gst')
     parser.add_argument('--waffle-init-cartesian', action='store_true',
                         help='Transfer compatible checkpoint layers and reset native action head')
     parser.add_argument('--waffle-angular-speed', type=float, default=1.82)

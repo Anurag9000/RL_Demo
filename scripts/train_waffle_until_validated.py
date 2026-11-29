@@ -24,6 +24,16 @@ def quality(metrics):
 
 def passes(metrics):
     success, collision, gate = quality(metrics)
+    families = metrics.get('scenario_families', {})
+    if families and set(families) != {'legacy'}:
+        if set(families) != {'static', 'dynamic', 'mixed'}:
+            return False
+        if any(r['episodes'] < 20 or r['success_rate'] < .85 or r['collision_rate'] > .05
+               or r['p05_min_human_clearance_m'] < .03
+               or r['p05_min_wall_clearance_m'] < .03
+               or r['mean_paper_itr'] > .10 or r['mean_straight_line_spl'] < .55
+               for r in families.values()):
+            return False
     return success >= .85 and collision <= .05 and gate <= .30
 
 
@@ -75,10 +85,12 @@ def verify_metrics(metrics, split, episodes):
 
 
 def common_args(repo, run_root, profile=None):
+    avoidance = profile and json.loads(profile.read_text())['gazebo'].get('obstacle_policy')
+    worker = 'waffle_gazebo_worker_avoidance_v1' if avoidance else 'waffle_gazebo_worker_scan_values_20261129'
     assets = {
         '--waffle-fidelity-profile': profile or repo / 'mission/profiles/waffle_gazebo_paper_randomized_500x3.json',
         '--waffle-gazebo-model': run_root / 'upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf',
-        '--waffle-gazebo-worker': run_root / 'build/waffle_gazebo_worker_scan_values_20261129',
+        '--waffle-gazebo-worker': run_root / 'build' / worker,
         '--waffle-detector-weights': run_root / 'models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth',
     }
     for path in assets.values():
@@ -134,7 +146,7 @@ def arm(root, base, env, actor, worlds, args):
         row = dict(index=index, checkpoint=str(checkpoint), summary=summary, quality=quality(metrics),
                    gazebo_worker_totals=perf,
                    success=metrics['success_rate'], collisions=metrics['collision_rate'],
-                   gate=metrics['gate_intervention_fraction'], train_seconds=train_seconds,
+                   gate=metrics['gate_intervention_fraction'], families=metrics.get('scenario_families',{}), train_seconds=train_seconds,
                    validation_seconds=eval_seconds, transitions_per_second=interval/train_seconds,
                    elapsed_s=time.monotonic()-start)
         history.append(row)
@@ -176,6 +188,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--profile', type=Path, help='Use a separately qualified Gazebo profile')
     parser.add_argument('--seed', type=int, default=449)
+    parser.add_argument('--forecast-mode', choices=('gst','persistence','constant_velocity'), default='gst')
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--arm', choices=('both','candidate16','control8'), default='both',
                         help='Run one arm when comparing a new profile against a saved run')
@@ -192,6 +205,11 @@ def main():
         parser.error('--output must be under the run root experiments directory')
     profile = args.profile.resolve(strict=True) if args.profile else None
     base = common_args(repo, run_root, profile)
+    avoidance = profile and json.loads(profile.read_text())['gazebo'].get('obstacle_policy')
+    tag = 'avoidance-v1' if avoidance else 'scan-values-20261129'
+    if args.forecast_mode != 'gst' and not avoidance:
+        parser.error('Forecast ablations require an avoidance profile')
+    base += ['--waffle-forecast-mode',args.forecast_mode]
     if args.freeze_human_attention:
         base += ['--freeze-human-attention']
     actor = repo / 'trained_models/GST_predictor_rand/checkpoints/41665.pt'
@@ -206,7 +224,7 @@ def main():
     launch = dict(source=subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),
                   smoke=args.smoke, seed=args.seed, setups=setups,
                   profile=base[base.index('--waffle-fidelity-profile')+1],
-                  freeze_human_attention=args.freeze_human_attention,
+                  freeze_human_attention=args.freeze_human_attention,forecast_mode=args.forecast_mode,
                   quality_target={'success_ci95_lower': .85, 'collision_ci95_upper': .05,
                                   'gate_max': .30, 'consecutive_passes': 3,
                                   'plateau_patience': 4, 'plateau_warmup_checks': 6})
@@ -222,7 +240,7 @@ def main():
                        WAFFLE_WORKER_CORES='2', WAFFLE_RESERVE_CORES='0',
                        WAFFLE_SCAN_TRANSPORT='json', WAFFLE_BATCH_DETECTOR='0',
                        WAFFLE_PINNED_OBS='0',
-                       WAFFLE_GAZEBO_PODMAN_IMAGE='localhost/waffle-gazebo-harmonic:scan-values-20261129',
+                       WAFFLE_GAZEBO_PODMAN_IMAGE='localhost/waffle-gazebo-harmonic:'+tag,
                        WAFFLE_GAZEBO_CONTAINER_WORKER='/usr/local/bin/waffle_gazebo_worker',
                        WAFFLE_GAZEBO_RESOURCE_PATH=str(run_root/'upstream/turtlebot3_simulations/turtlebot3_gazebo/models'))
             env['PYTHONPATH'] = os.pathsep.join(map(str, [run_root/'python-deps-np126', repo,
