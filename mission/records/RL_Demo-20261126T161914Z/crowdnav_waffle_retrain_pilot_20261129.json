@@ -11,15 +11,6 @@
       "clip_param": 0.2
     }
   },
-  "pilot": {
-    "run_id": "crowdnav_waffle_randomized_fixed_pilot_20261129T063946Z",
-    "seed": 447,
-    "transitions_requested": 4800,
-    "workers": 8,
-    "validation_episodes_queued": 24,
-    "train_revision": "4dbc975",
-    "initialization": "CrowdNav++ 41665 weights with reset native action head and fresh PPO optimizer"
-  },
   "actuation_probe": {
     "revision": "cd346c5",
     "controller": "odometry heading feedback with 0.09 m/s requested forward speed",
