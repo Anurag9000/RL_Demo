@@ -1,0 +1,159 @@
+{
+  "seed": 17501,
+  "final_profile_sha256": "5c29b7c566ce8f7c779c321691106acbed7c5824f4766349a1a6c69c667dca24",
+  "controller": "truth-assisted reference, gated native Waffle Pi",
+  "runs": {
+    "without_waypoint_dwell": {
+      "run": "crowdnav_refuge_qualification_20261129T131135Z",
+      "trace_count": 8,
+      "offline_trace_parity": true,
+      "split": "validation",
+      "profile": "mission/profiles/waffle_gazebo_crossing_refuge_500x3.json",
+      "episodes": [
+        {
+          "scenario": "crossing-validation-0093",
+          "outcome": 2,
+          "gate_steps": 4,
+          "steps": 49,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0223",
+          "outcome": 2,
+          "gate_steps": 5,
+          "steps": 51,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0192",
+          "outcome": 2,
+          "gate_steps": 4,
+          "steps": 53,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0322",
+          "outcome": 2,
+          "gate_steps": 2,
+          "steps": 55,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0110",
+          "outcome": 2,
+          "gate_steps": 3,
+          "steps": 56,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0496",
+          "outcome": 2,
+          "gate_steps": 9,
+          "steps": 68,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0165",
+          "outcome": 2,
+          "gate_steps": 7,
+          "steps": 68,
+          "worker_contact": false,
+          "human_overlap": true
+        },
+        {
+          "scenario": "crossing-validation-0034",
+          "outcome": 1,
+          "gate_steps": 6,
+          "steps": 75,
+          "worker_contact": false,
+          "human_overlap": false
+        }
+      ],
+      "successes": 1,
+      "collisions": 7,
+      "gate_fraction": 0.08421052631578947
+    },
+    "with_waypoint_dwell": {
+      "run": "crowdnav_refuge_dwell_20261129T131458Z",
+      "trace_count": 8,
+      "offline_trace_parity": true,
+      "split": "validation",
+      "profile": "mission/profiles/waffle_gazebo_crossing_refuge_500x3.json",
+      "episodes": [
+        {
+          "scenario": "crossing-validation-0034",
+          "outcome": 1,
+          "gate_steps": 0,
+          "steps": 62,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0223",
+          "outcome": 1,
+          "gate_steps": 1,
+          "steps": 63,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0165",
+          "outcome": 1,
+          "gate_steps": 0,
+          "steps": 65,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0110",
+          "outcome": 1,
+          "gate_steps": 0,
+          "steps": 66,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0093",
+          "outcome": 1,
+          "gate_steps": 0,
+          "steps": 67,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0496",
+          "outcome": 1,
+          "gate_steps": 4,
+          "steps": 67,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0192",
+          "outcome": 1,
+          "gate_steps": 0,
+          "steps": 67,
+          "worker_contact": false,
+          "human_overlap": false
+        },
+        {
+          "scenario": "crossing-validation-0322",
+          "outcome": 1,
+          "gate_steps": 2,
+          "steps": 69,
+          "worker_contact": false,
+          "human_overlap": false
+        }
+      ],
+      "successes": 8,
+      "collisions": 0,
+      "gate_fraction": 0.013307984790874524
+    }
+  }
+}
