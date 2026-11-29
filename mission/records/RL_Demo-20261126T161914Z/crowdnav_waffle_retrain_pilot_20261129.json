@@ -1,0 +1,63 @@
+{
+  "smoke": {
+    "run_id": "crowdnav_waffle_randomized_fixed_smoke_20261129T063758Z",
+    "summary": {
+      "updates": 1,
+      "transitions": 30,
+      "segment_updates": 1,
+      "segment_transitions": 30,
+      "lr": 4e-05,
+      "entropy_coef": 0.0,
+      "clip_param": 0.2
+    }
+  },
+  "pilot": {
+    "run_id": "crowdnav_waffle_randomized_fixed_pilot_20261129T063946Z",
+    "seed": 447,
+    "transitions_requested": 4800,
+    "workers": 8,
+    "validation_episodes_queued": 24,
+    "train_revision": "4dbc975",
+    "initialization": "CrowdNav++ 41665 weights with reset native action head and fresh PPO optimizer"
+  },
+  "actuation_probe": {
+    "revision": "cd346c5",
+    "controller": "odometry heading feedback with 0.09 m/s requested forward speed",
+    "goal_initial_distance_m": 0.55,
+    "goal_tolerance_m": 0.25,
+    "static_pedestrian_proxies": 4,
+    "ticks_s": 0.25,
+    "results": [
+      {
+        "yaw": 0.0,
+        "ticks": 15,
+        "gate_steps": 0,
+        "outcome": 1,
+        "goal_distance_m": 0.2311614852258837,
+        "path_m": 0.3188385265043357
+      },
+      {
+        "yaw": 1.5707963267948966,
+        "ticks": 15,
+        "gate_steps": 0,
+        "outcome": 1,
+        "goal_distance_m": 0.2311614852258837,
+        "path_m": 0.3188385265043357
+      },
+      {
+        "yaw": 3.141592653589793,
+        "ticks": 15,
+        "gate_steps": 0,
+        "outcome": 1,
+        "goal_distance_m": 0.23116148522588342,
+        "path_m": 0.318838526504336
+      }
+    ]
+  },
+  "cpu_suite": {
+    "run": 94,
+    "passed": 90,
+    "skipped": 4
+  },
+  "hardware": "illustrative Gazebo profile; physical performance unmeasured"
+}
