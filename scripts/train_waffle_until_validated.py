@@ -184,6 +184,8 @@ def main():
                         help='Freeze the human-human block in both arms')
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
+    if not __package__:
+        sys.path.insert(0,str(repo))
     run_root = args.run_root.resolve(strict=True)
     root = args.output.resolve()
     if not root.is_relative_to(run_root / 'experiments'):
