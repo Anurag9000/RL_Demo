@@ -1,5 +1,7 @@
 """Linux affinity helpers, respecting the caller's existing cpuset."""
 import os
+import re
+import subprocess
 from pathlib import Path
 import shutil
 
@@ -43,6 +45,24 @@ def bind_rank():
     if not cpus<=os.sched_getaffinity(0):
         raise ValueError('Requested rank CPUs outside inherited allocation')
     os.sched_setaffinity(0,cpus)
+
+
+def container_worker_identity(image, entrypoint):
+    """Resolve a local image and hash the executable that Podman will run."""
+    podman=shutil.which('podman')
+    if not podman:
+        raise RuntimeError('Gazebo container worker requires rootless podman')
+    image_id=subprocess.check_output(
+        [podman,'image','inspect','--format','{{.Id}}',image],text=True,timeout=30).strip()
+    if not re.fullmatch(r'(?:sha256:)?[0-9a-f]{64}',image_id):
+        raise RuntimeError('Podman did not return an immutable image ID')
+    result=subprocess.check_output(
+        [podman,'run','--rm','--pull=never','--network','none','--entrypoint',
+         '/usr/bin/sha256sum',image_id,'--',entrypoint],text=True,timeout=30)
+    digest=result.split()[0] if result.split() else ''
+    if not re.fullmatch(r'[0-9a-f]{64}',digest):
+        raise RuntimeError('Could not verify Gazebo container worker executable')
+    return image_id,digest
 
 
 def worker_command(cmd,env,index):

@@ -28,16 +28,32 @@ def reset_head(model):
             p.fill_(-.7)
 
 
+def checkpoint_manifest(path, *, learner_state=False):
+    directory=Path(path).resolve().parent
+    manifest=(directory if learner_state else directory.parent)/'run_args.json'
+    return json.loads(manifest.read_text()) if manifest.is_file() else {}
+
+
+def resolve_gst_mask(explicit, *, native, checkpoint=None, learner_state=None):
+    if explicit is not None:
+        return explicit
+    if learner_state:
+        return bool(checkpoint_manifest(learner_state,learner_state=True).get('gst_adjacent_mask',False))
+    if checkpoint:
+        return bool(checkpoint_manifest(checkpoint).get('gst_adjacent_mask',False))
+    return bool(native)
+
+
 def check_checkpoint(path,native,expected=None):
     """Never silently reinterpret a Cartesian checkpoint as native or vice versa."""
-    manifest=Path(path).resolve().parent.parent/'run_args.json'
-    data=json.loads(manifest.read_text()) if manifest.is_file() else {}
+    data=checkpoint_manifest(path)
     recorded=bool(data.get('waffle_native_action',False))
     if native!=recorded:
         raise ValueError("Checkpoint action contract differs from requested mode")
     if native and expected:
         for key,value in expected.items():
-            if data.get(key)!=value:
+            recorded_value=data.get(key,False) if key=='gst_adjacent_mask' else data.get(key)
+            if recorded_value!=value:
                 raise ValueError("Checkpoint profile mismatch: "+key)
     return data
 

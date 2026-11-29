@@ -119,6 +119,15 @@ class HumanDynamicsTests(unittest.TestCase):
         self.assertEqual(world.human_goal_change_count,2)
         self.assertEqual(world.human_goal_sample_failures,0)
         self.assertFalse(np.array_equal(result,self.goals))
+        retained=world.next_human_goals(self.positions)
+        np.testing.assert_array_equal(retained,result)
+        self.assertEqual(world.human_goal_change_count,2)
+        # Only the pedestrian who arrives resumes its configured route.
+        positions=self.positions.copy()
+        positions[0]=retained[0]
+        resumed=world.next_human_goals(positions)
+        np.testing.assert_array_equal(resumed[0],world.routes[0,1])
+        np.testing.assert_array_equal(resumed[1],retained[1])
 
     def test_invalid_nonfinite_timing_is_rejected(self):
         cfg=dict(regime='randomized',random_goal_changing=True,

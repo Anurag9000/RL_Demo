@@ -45,7 +45,11 @@ def run(args):
                      base=config.robot.policy,base_kwargs=args).to(device)
         from .checkpoints import load_weights
         from .native import check_checkpoint,profile_contract
-        check_checkpoint(args.load_path,args.waffle_native_action,profile_contract(args) if args.waffle_native_action else None)
+        manifest=check_checkpoint(args.load_path,args.waffle_native_action,
+                                  profile_contract(args) if args.waffle_native_action else None)
+        if manifest.get('waffle_gazebo_image_id') and manifest['waffle_gazebo_image_id']!=getattr(args,'waffle_gazebo_image_id',None):
+            raise ValueError('Gazebo container image differs from the training manifest')
+
         model.load_state_dict(load_weights(args.load_path,device),strict=True)
         model.eval()
         obs=env.reset()
@@ -115,7 +119,10 @@ def run(args):
                         if args.waffle_gazebo:
                             paper_itr=float(venv.paper_itr[i])
                             paper_sd=float(venv.paper_sd_m[i])
-                            episode.update(paper_itr=paper_itr,
+                            episode.update(worker_contact=bool(venv.last_worker_contact[i]),
+                                human_envelope_overlap=bool(venv.last_human_overlap[i]),
+                                wall_envelope_overlap=bool(venv.last_wall_overlap[i]),
+                                paper_itr=paper_itr,
                                 paper_itr_percent=100.0*paper_itr,
                                 paper_sd_m=paper_sd if math.isfinite(paper_sd) else None,
                                 paper_intrusion_steps=int(venv.paper_intrusion_steps[i]),
@@ -146,7 +153,7 @@ def run(args):
                 'mean_reward':sum(rewards)/len(rewards),'seed':args.seed,
                 'gate_intervention_fraction':interventions/counted_transitions if args.waffle_native_action else None,
                 'backend':'gazebo' if args.waffle_gazebo else 'live_tensor' if args.waffle_live_orca else 'replay' if args.waffle_replay else 'reference',
-                'transitions_per_sec':steps*b/elapsed,'counted_transitions':counted_transitions,'elapsed_s':elapsed}
+                'transitions_per_sec':counted_transitions/elapsed,'counted_transitions':counted_transitions,'elapsed_s':elapsed}
         result['success_ci95']=wilson(outcomes['ReachGoal'],len(rewards))
         result['collision_ci95']=wilson(outcomes['Collision'],len(rewards))
         if episode_metrics:
@@ -166,6 +173,9 @@ def run(args):
                 result['p05_'+k]=float(np.quantile([e[k] for e in episode_metrics],.05))
             result['gate_episode_fraction']=sum(e['gate_fraction']>0 for e in episode_metrics)/len(episode_metrics)
             if args.waffle_gazebo:
+                result['collision_signals']={key:sum(e[key] for e in episode_metrics)
+                    for key in ('worker_contact','human_envelope_overlap','wall_envelope_overlap')}
+                result['worker_contact_includes_tilt']=True
                 from .paper_metrics import aggregate_intrusion_metrics
                 pooled=aggregate_intrusion_metrics([{
                     'paper_itr':e['paper_itr'],
@@ -190,6 +200,11 @@ def run(args):
                     'passed':True,'mean_episode_itr':offline['mean_episode_itr'],
                     'pooled_sd_m':offline['pooled_sd_m'],'intrusion_steps':offline['intrusion_steps'],
                     'episode_steps':offline['episode_steps']}
+        if getattr(args,'waffle_gazebo_image_id',None):
+            result['gazebo_image_id']=args.waffle_gazebo_image_id
+        if getattr(args,'waffle_random_goal_contract',None):
+            result['random_goal_contract']=args.waffle_random_goal_contract
+            result['checkpoint_random_goal_contract']=manifest.get('waffle_random_goal_contract')
         print(json.dumps(result,indent=2,allow_nan=False))
         if args.waffle_eval_json:
             path=Path(args.waffle_eval_json)

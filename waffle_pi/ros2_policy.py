@@ -232,7 +232,7 @@ def main():
     parser.add_argument('--speed',type=float,default=.26)
     parser.add_argument('--sensor-range',type=float,default=3.)
     parser.add_argument('--detection-topic',default='/dr_spaam_detections')
-    parser.add_argument('--gst-adjacent-mask',action='store_true')
+    parser.add_argument('--gst-adjacent-mask',action=argparse.BooleanOptionalAction,default=None)
     parser.add_argument('--waffle-native-action',action='store_true')
     parser.add_argument('--angular-speed',type=float,default=1.82)
     parser.add_argument('--fidelity-profile')
@@ -240,6 +240,10 @@ def main():
     parser.add_argument('--detector-weights')
     parser.add_argument('--enable-requests',action='store_true')
     opts,ros_args=parser.parse_known_args()
+    from .native import resolve_gst_mask
+    opts.gst_adjacent_mask=resolve_gst_mask(
+        opts.gst_adjacent_mask,native=opts.waffle_native_action,
+        checkpoint=opts.checkpoint if opts.waffle_native_action else None)
     if opts.waffle_native_action:
         opts.speed=min(opts.speed,COMMISSION_V)
         opts.angular_speed=min(opts.angular_speed,COMMISSION_W)

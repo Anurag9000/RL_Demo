@@ -8,6 +8,13 @@ def configure(config, args):
     if args.env_name != 'CrowdSimPredRealGST-v0' or not args.sort_humans:
         raise ValueError("Waffle profile requires GST and sorted observations")
     config.waffle_pi = True
+    from .native import resolve_gst_mask
+    native_checkpoint=(args.waffle_native_action and not args.waffle_init_cartesian
+                       and (args.waffle_eval_episodes or args.resume))
+    args.gst_adjacent_mask=resolve_gst_mask(
+        args.gst_adjacent_mask,native=args.waffle_native_action,
+        checkpoint=args.load_path if native_checkpoint else None,
+        learner_state=args.continue_state)
     if args.waffle_native_action:
         from .native import COMMISSION_V,COMMISSION_W,safety_parameters
         if not (args.waffle_live_orca or args.waffle_replay or args.waffle_gazebo):
@@ -58,12 +65,24 @@ def configure(config, args):
             from pathlib import Path
             import hashlib
             g=validate_gazebo_profile(config.fidelity,args.waffle_require_measured)
+            if config.fidelity.get('human_dynamics',{}).get('random_goal_changing'):
+                args.waffle_random_goal_contract='persistent_v1'
             args.waffle_gazebo_model_sha=source_digest(args.waffle_gazebo_model)
             worker=Path(args.waffle_gazebo_worker)
             import os
             if not worker.is_file() or not os.access(worker,os.X_OK) or not math.isfinite(args.waffle_gazebo_timeout) or args.waffle_gazebo_timeout<=0:
                 raise ValueError('Build native Gazebo worker and set positive timeout')
             args.waffle_gazebo_worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest()
+            image=os.environ.get('WAFFLE_GAZEBO_PODMAN_IMAGE')
+            if image:
+                from gazebo_sim.hardware import container_worker_identity
+                entrypoint=os.environ.get('WAFFLE_GAZEBO_CONTAINER_WORKER','/usr/local/bin/waffle_gazebo_worker')
+                image,digest=container_worker_identity(image,entrypoint)
+                if digest!=args.waffle_gazebo_worker_sha:
+                    raise ValueError('Host and container Gazebo worker binaries differ')
+                os.environ['WAFFLE_GAZEBO_PODMAN_IMAGE']=image
+                args.waffle_gazebo_image_id=image
+                args.waffle_gazebo_container_worker=entrypoint
             if args.waffle_safety_calibration:
                 args.waffle_safety_sha=hashlib.sha256(Path(args.waffle_safety_calibration).read_bytes()).hexdigest()
             if args.waffle_require_measured and g.get('safety_sha256')!=args.waffle_safety_sha:

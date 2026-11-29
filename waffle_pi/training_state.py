@@ -75,6 +75,10 @@ def load(path,model,agent,args,device):
     if state.get('schema')!=SCHEMA:
         raise ValueError('Expected versioned learner state, not inference weights')
     old=state['args']
+    if old.get('waffle_random_goal_contract')!=getattr(args,'waffle_random_goal_contract',None):
+        raise ValueError('Randomized goal dynamics changed; start a new optimizer run')
+    if old.get('waffle_gazebo_image_id') and old['waffle_gazebo_image_id']!=getattr(args,'waffle_gazebo_image_id',None):
+        raise ValueError('Gazebo container image changed during continuation')
     if bool(old.get('waffle_gazebo'))!=args.waffle_gazebo:
         raise ValueError('Cannot silently change simulator backend during learner continuation')
     if bool(old.get('waffle_native_action'))!=args.waffle_native_action:

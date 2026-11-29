@@ -219,11 +219,11 @@ class PerWorld:
         reached=np.linalg.norm(self.current_human_goals-pos,axis=-1)<.15
         self.human_route_arrival_count+=int(reached.sum())
         self.route=(self.route+reached.astype(np.int64))%self.routes.shape[1]
-        route_goals=self.routes[np.arange(self.n),self.route].copy()
-        self.current_human_goals=route_goals
+        # An assigned target persists until arrival or another scheduled change.
+        self.current_human_goals[reached]=self.routes[np.flatnonzero(reached),self.route[reached]]
         if self.human_dynamics is None:
             return self.current_human_goals
-        goals,changed,failed=update_human_goals(pos,route_goals,self.radius,
+        goals,changed,failed=update_human_goals(pos,self.current_human_goals,self.radius,
             np.asarray(self.state['truth'][:2]),self.goal,self.cfg.robot.radius,
             float(self.profile['scene']['arena_half_extent_m']),self.policy_tick,
             float(self.cfg.env.time_step),self.human_dynamics,self.rng,
@@ -282,13 +282,15 @@ class PerWorld:
         clearance=wall=math.inf
         path=turn=0.
         collision=intervened=False
+        contact=human_overlap=wall_overlap=False
         last_h=np.asarray(self.state['humans'])
         rect=self.static_rect
         for _ in range(self.substeps):
-            cmd,blocked=self.guard(requested)
             if collision:
                 cmd,blocked=(0.,0.),True
-            intervened|=blocked
+            else:
+                cmd,blocked=self.guard(requested)
+                intervened|=blocked
             # Human static obstacle rejection supplements contact physics.
             # This does not implement a general obstacle ORCA planner.
             old_h=torch.as_tensor(self.state['humans'],dtype=torch.float32)
@@ -310,7 +312,10 @@ class PerWorld:
             clearance=min(clearance,float(np.min(np.linalg.norm(a+t[:,None]*change,axis=-1)-self.radius-self.cfg.robot.radius)))
             wall=min(wall,float(disk_clearance(torch.as_tensor(p[:2],dtype=torch.float32),self.cfg.robot.radius,
                                 self.cfg.sim.arena_size,rect)))
-            collision|=bool(state['contact']) or wall<=0. or clearance<0.
+            contact|=bool(state['contact'])
+            wall_overlap|=wall<=0.
+            human_overlap|=clearance<0.
+            collision=contact or wall_overlap or human_overlap
             path+=state['path'];turn+=state['turn']
             prev,last_h=p,h
         self.steps+=1
@@ -337,6 +342,7 @@ class PerWorld:
         if outcome:
             reward={1:self.cfg.reward.success_reward,2:self.cfg.reward.collision_penalty,3:0.}[outcome]
         metrics=dict(outcome=outcome,**paper,intervened=intervened,last_clearance=clearance,last_static_clearance=wall,
+                     last_worker_contact=contact,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
                      last_goal_distance=before,last_goal_distance_after=dist,last_path=path,last_turn=turn)
         obs=self.observe()
         self.timing['step_s']+=time.perf_counter()-start

@@ -246,7 +246,7 @@ def get_args(argv=None):
     parser.add_argument('--benchmark-warmup', type=int, default=2)
     parser.add_argument('--cuda-graph-actor', action='store_true')
     parser.add_argument('--cuda-graph-gst', action='store_true')
-    parser.add_argument('--gst-adjacent-mask', action='store_true',
+    parser.add_argument('--gst-adjacent-mask', action=argparse.BooleanOptionalAction, default=None,
                         help='Use training-consistent adjacent visibility masks for GST displacements')
     parser.add_argument('--cuda-graph-ppo', action='store_true')
     parser.add_argument('--waffle-native-action', action='store_true',
