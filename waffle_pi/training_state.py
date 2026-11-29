@@ -80,6 +80,8 @@ def load(path,model,agent,args,device):
     for key,default in (('waffle_forecast_mode','gst'),('use_self_attn',True),('use_hr_attn',True)):
         if old.get(key,default)!=getattr(args,key,default):
             raise ValueError('Continuation observation/policy mismatch: '+key)
+    if old.get('waffle_forecast_penalty',0.) != getattr(args,'waffle_forecast_penalty',0.):
+        raise ValueError('Forecast reward changed; start a new optimizer run')
     if old.get('waffle_reward_contract')!=getattr(args,'waffle_reward_contract',None):
         raise ValueError('Reward objective changed; start a new optimizer run')
     if old.get('waffle_random_goal_contract')!=getattr(args,'waffle_random_goal_contract',None):

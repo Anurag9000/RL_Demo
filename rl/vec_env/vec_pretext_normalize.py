@@ -11,6 +11,13 @@ import pickle
 from gst_updated.src.gumbel_social_transformer.temperature_scheduler import Temp_Scheduler
 from gst_updated.scripts.wrapper.crowd_nav_interface_parallel import CrowdNavPredInterfaceMultiEnv
 
+def bounded_forecast_cost(collision_idx, finished, cap):
+    steps = collision_idx.shape[-1]
+    weights = 2. ** -torch.arange(steps, device=collision_idx.device)
+    severity = (collision_idx.float() * weights).reshape(collision_idx.shape[0], -1).amax(dim=1)
+    return (-cap * severity).masked_fill(finished, 0.)
+
+
 class VecPretextNormalize(VecEnvWrapper):
     """
     A vectorized wrapper that processes the observations and rewards, used for GST predictors
@@ -194,9 +201,11 @@ class VecPretextNormalize(VecEnvWrapper):
         if getattr(self.config, 'waffle_pi', False):
             reward_future = reward_future.masked_fill(finished, 0.)
         if 'obstacle_scan' in O:
-            # A frozen prediction is an observation, not an additional collision event.
-            # Actual measured/simulated clearance still contributes to the base reward.
-            reward_future = torch.zeros_like(reward_future)
+            # Weight the nearest valid forecast as in the paper, with a small
+            # per-step cap so repeated uncertain predictions cannot dominate
+            # the terminal success reward over the 90-second horizon.
+            reward_future = bounded_forecast_cost(collision_idx, finished,
+                                                  self.config.args.waffle_forecast_penalty)
         reward_future = reward_future.reshape(self.num_envs, 1)
         rews = rews + (reward_future.to(rews.device) if torch.is_tensor(rews) else reward_future.cpu().numpy())
 

@@ -108,7 +108,8 @@ def arm(root, base, env, actor, worlds, args):
     best = state = None
     history = []
     stale = streak = 0
-    interval = 30 if args.smoke else 4800
+    steps = 60
+    interval = steps if args.smoke else 4800
     episodes = 1 if args.smoke else 128
     val_worlds = 1 if args.smoke else 8
     while True:
@@ -119,13 +120,16 @@ def arm(root, base, env, actor, worlds, args):
         command = base + [
             '--output_dir', str(out), '--waffle-scene-split', 'train',
             '--waffle-gazebo-logs', str(stage / 'train-workers'),
-            '--num-processes', str(worlds), '--num-mini-batch', str(worlds),
-            '--num-steps', '30', '--seq_length', '30', '--ppo-epoch', '5',
+            '--num-processes', str(worlds), '--num-mini-batch', str(min(2, worlds)),
+            '--num-steps', str(steps), '--seq_length', str(steps), '--ppo-epoch', '5',
+            '--gamma', '0.995', '--gae-lambda', '0.97',
             '--lr', '0.00004', '--entropy-coef', '0', '--clip-param', '0.2',
             '--num-env-steps', str(interval), '--seed', str(args.seed + 1009 * index),
             '--log-interval', '1', '--save-interval', '10', '--save-training-state']
-        command += (['--continue-state', str(state)] if state else
-                    ['--resume', '--waffle-init-cartesian', '--load-path', str(actor)])
+        if state:
+            command += ['--continue-state', str(state)]
+        elif args.initialization == 'pretrained':
+            command += ['--resume', '--waffle-init-cartesian', '--load-path', str(actor)]
         write_json(stage / 'status.json', {'phase': 'training', 'command': command})
         train_seconds = invoke(command, env, stage / 'training.log')
         summary = json.loads((out / 'training_summary.json').read_text())
@@ -163,7 +167,7 @@ def arm(root, base, env, actor, worlds, args):
             return dict(reason=reason, streak=streak, worlds=worlds, **row)
 
 
-def select_arms(smoke, arm, cpu_set):
+def select_arms(smoke, arm, cpu_set, gpu_override=None):
     from gazebo_sim.hardware import parse_cpus
     if smoke and arm != 'both':
         raise ValueError('Smoke uses its own single-world setup')
@@ -171,13 +175,18 @@ def select_arms(smoke, arm, cpu_set):
         ('candidate16', 16, 0, '0-31'), ('control8', 8, 1, '32-63')]
     if arm != 'both':
         setups = [setup for setup in setups if setup[0] == arm]
+    if gpu_override is not None:
+        if len(setups) != 1:
+            raise ValueError('GPU override requires a single arm')
+        name, worlds, gpu, default = setups[0]
+        setups = [(name, worlds, gpu_override, '0-31' if gpu_override == 0 else '32-63')]
     if cpu_set is not None:
         if len(setups) != 1:
             raise ValueError('CPU override requires a single arm')
         name, worlds, gpu, default = setups[0]
         chosen = parse_cpus(cpu_set)
         if not chosen <= (parse_cpus(default) & os.sched_getaffinity(0)) or len(chosen) < 2*worlds:
-            raise ValueError('CPU override requires two available GPU-local cores per world')
+            raise ValueError('CPU override requires two available cores per world')
         setups = [(name, worlds, gpu, cpu_set)]
     return setups
 
@@ -188,6 +197,9 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--profile', type=Path, help='Use a separately qualified Gazebo profile')
     parser.add_argument('--seed', type=int, default=449)
+    parser.add_argument('--initialization', choices=('pretrained','scratch'), default='pretrained')
+    parser.add_argument('--gpu', type=int, choices=(0,1))
+    parser.add_argument('--forecast-penalty', type=float, default=.01)
     parser.add_argument('--forecast-mode', choices=('gst','persistence','constant_velocity'), default='gst')
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--arm', choices=('both','candidate16','control8'), default='both',
@@ -209,14 +221,15 @@ def main():
     tag = 'avoidance-v1' if avoidance else 'scan-values-20261129'
     if args.forecast_mode != 'gst' and not avoidance:
         parser.error('Forecast ablations require an avoidance profile')
-    base += ['--waffle-forecast-mode',args.forecast_mode]
+    base += ['--waffle-forecast-mode',args.forecast_mode,
+             '--waffle-forecast-penalty',str(args.forecast_penalty)]
     if args.freeze_human_attention:
         base += ['--freeze-human-attention']
     actor = repo / 'trained_models/GST_predictor_rand/checkpoints/41665.pt'
     if not actor.is_file():
         raise FileNotFoundError(actor)
     try:
-        setups = select_arms(args.smoke, args.arm, args.cpu_set)
+        setups = select_arms(args.smoke, args.arm, args.cpu_set, args.gpu)
     except ValueError as exc:
         parser.error(str(exc))
     root.mkdir()
@@ -225,6 +238,7 @@ def main():
                   smoke=args.smoke, seed=args.seed, setups=setups,
                   profile=base[base.index('--waffle-fidelity-profile')+1],
                   freeze_human_attention=args.freeze_human_attention,forecast_mode=args.forecast_mode,
+                  initialization=args.initialization,forecast_penalty=args.forecast_penalty,
                   quality_target={'success_ci95_lower': .85, 'collision_ci95_upper': .05,
                                   'gate_max': .30, 'consecutive_passes': 3,
                                   'plateau_patience': 4, 'plateau_warmup_checks': 6})

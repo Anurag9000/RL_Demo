@@ -68,3 +68,15 @@ def test_route_inside_inflated_margin_does_not_point_through_box():
     assert waypoint[0] < 0.
     assert abs(waypoint[1]) > .6
     assert distance > 2.5
+
+
+def test_forecast_cost_is_bounded_masked_and_time_ordered():
+    from rl.vec_env.vec_pretext_normalize import bounded_forecast_cost
+    hazards = torch.zeros((4, 2, 5), dtype=torch.bool)
+    hazards[0, 0, 0] = True
+    hazards[1, 1, 2] = True
+    hazards[2, :, :] = True
+    terminal = torch.tensor([False, False, True, False])
+    cost = bounded_forecast_cost(hazards, terminal, .01)
+    torch.testing.assert_close(cost, torch.tensor([-.01, -.0025, 0., 0.]))
+    assert 360 * abs(cost[0]) < 10.
