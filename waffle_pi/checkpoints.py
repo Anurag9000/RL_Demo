@@ -1,6 +1,8 @@
 """Checkpoint compatibility with modern PyTorch's restricted loading."""
 import argparse
+import hashlib
 import inspect
+from pathlib import Path
 import pickle
 import torch
 
@@ -18,6 +20,26 @@ def load_gst_args(path):
     if not isinstance(obj,argparse.Namespace):
         raise ValueError('Expected argparse.Namespace in released GST config')
     return obj
+
+
+def gst_checkpoint_identity(model_dir):
+    """Identify both files that determine the frozen predictor."""
+    checkpoint_dir=Path(model_dir)/'checkpoint'
+    metadata=checkpoint_dir/'args.pickle'
+    args=load_gst_args(metadata)
+    weights=checkpoint_dir/f'epoch_{args.num_epochs}.pt'
+    def digest(path):
+        hasher=hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024*1024),b''):
+                hasher.update(chunk)
+        return hasher.hexdigest()
+    return {'args_sha256':digest(metadata),'weights_sha256':digest(weights)}
+
+
+def check_gst_identity(recorded, actual):
+    if recorded is not None and recorded!=actual:
+        raise ValueError('GST predictor differs from the training manifest')
 
 
 def load_weights(path,device,*,gst_metadata=False):

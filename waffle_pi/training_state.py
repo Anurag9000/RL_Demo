@@ -75,6 +75,8 @@ def load(path,model,agent,args,device):
     if state.get('schema')!=SCHEMA:
         raise ValueError('Expected versioned learner state, not inference weights')
     old=state['args']
+    from .checkpoints import check_gst_identity
+    check_gst_identity(old.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None))
     if old.get('waffle_random_goal_contract')!=getattr(args,'waffle_random_goal_contract',None):
         raise ValueError('Randomized goal dynamics changed; start a new optimizer run')
     if old.get('waffle_gazebo_image_id') and old['waffle_gazebo_image_id']!=getattr(args,'waffle_gazebo_image_id',None):

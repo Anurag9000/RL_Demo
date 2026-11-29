@@ -117,6 +117,15 @@ class Integration(unittest.TestCase):
                 self.assertFalse(bool(done.any()))
                 self.assertEqual(tuple(obs['spatial_edges'].shape),(2,1,12))
                 self.assertTrue(bool((env.last_path>0).all()))
+                from unittest.mock import Mock
+                detector=env.worlds[0].detector
+                detector.detect=Mock(side_effect=ValueError('invalid scan'))
+                obs,_,_,_=env.step(torch.ones(2,2))
+                self.assertTrue(env.worlds[0].fault)
+                self.assertFalse(bool(obs['visible_masks'][0].any()))
+                detector.detect=Mock(side_effect=RuntimeError('detector runtime failed'))
+                with self.assertRaisesRegex(RuntimeError,'detector runtime failed'):
+                    env.step(torch.ones(2,2))
             finally:
                 env.close()
     def test_startup_retries_same_scenario_once_without_transition(self):
@@ -197,6 +206,10 @@ class Integration(unittest.TestCase):
 
     def test_finished_eval_lane_does_not_reset_while_other_lane_finishes_quota(self):
         profile=json.loads(Path('configs/waffle_gazebo.example.json').read_text())
+        cases=profile['scene']['scenarios']
+        template=cases[0]
+        for i in (1,2):
+            cases.append(dict(template,id=f'case-{i}',robot_goal=[.7+i*.1,.5]))
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'model.sdf'; path.write_text(FIXTURE)
             cfg=SimpleNamespace(fidelity=profile,sim=SimpleNamespace(human_num=1,arena_size=2.5),
@@ -208,14 +221,20 @@ class Integration(unittest.TestCase):
                 waffle_eval_episodes=3,waffle_gazebo_logs=tmp,waffle_gazebo_model=str(path),
                 waffle_gazebo_worker='fixture',waffle_gazebo_timeout=2.,waffle_detector_weights='fixture',
                 waffle_gazebo_detector_device='cpu',waffle_reactive_humans=False)
+            args.waffle_eval_episodes=4
+            with self.assertRaisesRegex(ValueError,'more episodes than unique scenarios'):
+                GazeboVecEnv(cfg,args,torch.device('cpu'),FakeWorker,FakeDetector)
+            args.waffle_eval_episodes=3
             env=GazeboVecEnv(cfg,args,torch.device('cpu'),FakeWorker,FakeDetector)
             try:
                 env.reset()
+                first_ids=set(env.case_ids)
                 env.set_eval_quotas([1,2])
                 _,_,done,_=env.step(torch.zeros(2,2))
                 self.assertTrue(bool(done.all()))
                 self.assertTrue(bool(env.eval_finished[0]))
                 self.assertFalse(bool(env.eval_finished[1]))
+                self.assertNotIn(env.case_ids[1],first_ids)
                 lane0_time=env.worlds[0].state['time']
                 lane0_steps=env.worlds[0].steps
                 _,_,done,_=env.step(torch.zeros(2,2))

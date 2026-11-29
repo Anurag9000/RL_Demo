@@ -28,6 +28,8 @@ def configure(config, args):
         raise ValueError('Validation/test scenarios may not be used for training')
     if args.waffle_require_measured and args.waffle_eval_episodes and args.waffle_scene_split=='train':
         raise ValueError('Measured evaluation requires a held-out scene split')
+    if args.waffle_gazebo and (not args.waffle_fidelity_profile or not args.waffle_detector_weights):
+        raise ValueError('Gazebo requires an explicit fidelity profile and detector weights')
     if args.waffle_detector_weights and not args.waffle_fidelity_profile:
         raise ValueError('Neural perception requires fidelity mode')
     if args.waffle_require_measured and not args.waffle_fidelity_profile:
@@ -65,8 +67,10 @@ def configure(config, args):
             from pathlib import Path
             import hashlib
             g=validate_gazebo_profile(config.fidelity,args.waffle_require_measured)
-            if config.fidelity.get('human_dynamics',{}).get('random_goal_changing'):
+            if (config.fidelity.get('human_dynamics') or {}).get('random_goal_changing'):
                 args.waffle_random_goal_contract='persistent_v1'
+            from .checkpoints import gst_checkpoint_identity
+            args.waffle_gst_identity=gst_checkpoint_identity(config.pred.model_dir)
             args.waffle_gazebo_model_sha=source_digest(args.waffle_gazebo_model)
             worker=Path(args.waffle_gazebo_worker)
             import os

@@ -1,7 +1,25 @@
 """Independent paper-metric recomputation from immutable Gazebo truth traces."""
 from pathlib import Path
 import json
+import os
+import tempfile
 import numpy as np
+
+
+def publish_json(path, result):
+    """Publish a complete JSON file without replacing another run's result."""
+    path=Path(path)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,
+                                     prefix='.'+path.name+'.',delete=False) as stream:
+        temporary=Path(stream.name)
+        try:
+            json.dump(result,stream,indent=2,allow_nan=False)
+            stream.write('\n')
+            stream.flush()
+            os.link(temporary,path)
+        finally:
+            temporary.unlink()
 
 
 def score_trace_file(path):
@@ -134,9 +152,7 @@ def main(argv=None):
     payload=json.dumps(result,indent=2,allow_nan=False)
     if args.output:
         out=Path(args.output)
-        if out.exists(): raise FileExistsError(out)
-        out.parent.mkdir(parents=True,exist_ok=True)
-        out.write_text(payload+'\n')
+        publish_json(out,result)
     print(payload)
 
 

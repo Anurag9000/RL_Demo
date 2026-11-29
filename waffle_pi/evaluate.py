@@ -13,6 +13,11 @@ def run(args):
     from rl.networks.model import Policy
     if not args.waffle_pi or args.waffle_eval_episodes < 1:
         raise ValueError("Use --waffle-pi and a positive evaluation count")
+    if args.num_processes<1:
+        raise ValueError("Evaluation requires at least one worker")
+    output=Path(args.waffle_eval_json) if args.waffle_eval_json else None
+    if output is not None and output.exists():
+        raise FileExistsError(output)
     from gazebo_sim.hardware import bind_rank
     bind_rank()
     torch.set_num_threads(args.num_threads)
@@ -43,10 +48,11 @@ def run(args):
     try:
         model=Policy(env.observation_space.spaces,env.action_space,
                      base=config.robot.policy,base_kwargs=args).to(device)
-        from .checkpoints import load_weights
+        from .checkpoints import check_gst_identity,load_weights
         from .native import check_checkpoint,profile_contract
         manifest=check_checkpoint(args.load_path,args.waffle_native_action,
                                   profile_contract(args) if args.waffle_native_action else None)
+        check_gst_identity(manifest.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None))
         if manifest.get('waffle_gazebo_image_id') and manifest['waffle_gazebo_image_id']!=getattr(args,'waffle_gazebo_image_id',None):
             raise ValueError('Gazebo container image differs from the training manifest')
 
@@ -200,17 +206,17 @@ def run(args):
                     'passed':True,'mean_episode_itr':offline['mean_episode_itr'],
                     'pooled_sd_m':offline['pooled_sd_m'],'intrusion_steps':offline['intrusion_steps'],
                     'episode_steps':offline['episode_steps']}
+        if getattr(args,'waffle_gst_identity',None):
+            result['gst_identity']=args.waffle_gst_identity
+            result['checkpoint_gst_identity']=manifest.get('waffle_gst_identity')
         if getattr(args,'waffle_gazebo_image_id',None):
             result['gazebo_image_id']=args.waffle_gazebo_image_id
         if getattr(args,'waffle_random_goal_contract',None):
             result['random_goal_contract']=args.waffle_random_goal_contract
             result['checkpoint_random_goal_contract']=manifest.get('waffle_random_goal_contract')
         print(json.dumps(result,indent=2,allow_nan=False))
-        if args.waffle_eval_json:
-            path=Path(args.waffle_eval_json)
-            if path.exists():
-                raise ValueError("Choose a new evaluation JSON path")
-            path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_text(json.dumps(result,indent=2)+'\n')
+        if output is not None:
+            from .offline_metrics import publish_json
+            publish_json(output,result)
     finally:
         env.close()

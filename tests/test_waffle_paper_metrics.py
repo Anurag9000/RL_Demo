@@ -7,6 +7,20 @@ from waffle_pi.offline_metrics import score_trace_file, score_trace_directory, v
 
 
 class PaperMetrics(unittest.TestCase):
+    def test_json_publish_does_not_overwrite_or_expose_partial_output(self):
+        from waffle_pi.offline_metrics import publish_json
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'result.json'
+            with self.assertRaises(ValueError):
+                publish_json(path,{'invalid':float('nan')})
+            self.assertEqual(list(Path(root).iterdir()),[])
+            publish_json(path,{'valid':1})
+            first=path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                publish_json(path,{'valid':2})
+            self.assertEqual(path.read_bytes(),first)
+            self.assertEqual(list(Path(root).iterdir()),[path])
+
     def test_itr_uses_future_truth_sd_uses_current_time(self):
         robot = np.array([[0., 0.], [0., 0.], [0., 0.]])
         # At t=0 future truth intrudes, but current closest center distance is 3m.

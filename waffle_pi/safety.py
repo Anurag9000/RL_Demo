@@ -21,6 +21,8 @@ def safe_command(v, w, ranges, range_min, range_max, *, fresh, armed,
     v,w = min(v,0.10),max(-0.50,min(w,0.50))
     valid = []
     for x in ranges:
+        if x==-math.inf:
+            return 0.,0.
         if math.isfinite(x):
             if x < range_min:
                 return 0.,0.
@@ -48,7 +50,8 @@ def scan_coverage(ranges,angle_increment,range_min,range_max,min_fraction=.5):
     """Reject partial, sparse or invalid scan coverage conservatively."""
     if (len(ranges)<32 or not all(map(math.isfinite,(angle_increment,range_min,range_max,min_fraction)))
             or not 0<min_fraction<=1 or range_min<0 or range_max<=range_min
-            or abs(angle_increment)*len(ranges)<2*math.pi-.10):
+            or abs(angle_increment)*len(ranges)<2*math.pi-.10
+            or abs(angle_increment)*(len(ranges)-1)>2*math.pi+1e-4):
         return False
     # Reject unknown returns when they occupy too much of any octant.
     for i in range(8):

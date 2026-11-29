@@ -134,8 +134,11 @@ class PerWorld:
         self.last_sim_time=sim_time
         for frame in state['scans']:
             stamp=float(frame['stamp'])
-            if stamp<=self.last_stamp:
-                raise RuntimeError('Nonmonotonic simulator scan')
+            if not math.isfinite(stamp) or stamp<=self.last_stamp:
+                raise RuntimeError('Invalid or nonmonotonic simulator scan stamp')
+            pose=np.asarray(frame['pose'],dtype=np.float64)
+            if pose.shape!=(3,) or not np.isfinite(pose).all():
+                raise RuntimeError('Invalid scan pose')
             self.last_stamp=stamp
             values=frame['ranges']
             raw=values.copy() if isinstance(values,np.ndarray) else np.array([float('inf') if x is None else x for x in values],np.float32)
@@ -156,14 +159,16 @@ class PerWorld:
                 detector_start=time.perf_counter()
                 points=self.detector.detect(raw,frame['min'],frame['max'])
                 self.timing['detector_s']+=time.perf_counter()-detector_start
-                x,y,heading=frame['pose']
+                x,y,heading=pose
                 c,s=math.cos(heading),math.sin(heading)
                 sx,sy=self.laser['offset_x'],self.laser['offset_y']
                 origin=np.array([x+c*sx-s*sy,y+s*sx+c*sy])
                 a=heading+self.laser['yaw']
                 ca,sa=math.cos(a),math.sin(a)
                 self.points=points@np.array([[ca,sa],[-sa,ca]])+origin
-            except (ValueError,RuntimeError):
+            except ValueError:
+                # A bad scan/detection is an observation fault. Runtime errors
+                # (including CUDA OOM or a broken model) must abort the run.
                 self.points=None
                 self.detector.reset()
 
@@ -367,8 +372,14 @@ class GazeboVecEnv(VecEnv):
                       args.waffle_scene_split,args.waffle_require_measured)
         self.cases=[s for s in self.profile['scene']['scenarios'] if len(s['humans'])==self.h
                     and s.get('split','train')==args.waffle_scene_split]
-        if args.waffle_eval_episodes and args.waffle_require_measured and args.waffle_eval_episodes<len(self.cases):
-            raise ValueError('Evaluation must cover all measured cases')
+        if args.waffle_eval_episodes:
+            if args.waffle_eval_episodes>len(self.cases):
+                raise ValueError('Evaluation requests more episodes than unique scenarios')
+            if args.waffle_require_measured and args.waffle_eval_episodes!=len(self.cases):
+                raise ValueError('Evaluation must cover all measured cases')
+            ids=[s.get('id') or str(i) for i,s in enumerate(self.cases)]
+            if len(set(ids))!=len(ids):
+                raise ValueError('Evaluation scenarios must have unique IDs')
         self.order=self.rng.permutation(len(self.cases))
         self.cursor=np.arange(self.n)
         self.case_ids=np.zeros(self.n,dtype=np.int64)
@@ -423,7 +434,14 @@ class GazeboVecEnv(VecEnv):
 
     def _case(self,i):
         if self.args.waffle_eval_episodes:
-            index=int(self.order[self.cursor[i]%len(self.order)])
+            ordinal=int(self.cursor[i]//self.n)
+            position=int(self.cursor[i])
+            if self.eval_quotas is not None:
+                if ordinal>=self.eval_quotas[i]:
+                    raise RuntimeError('Evaluation lane requested a case after its quota')
+                position=int(np.minimum(self.eval_quotas,ordinal).sum()
+                             + np.count_nonzero(self.eval_quotas[:i]>ordinal))
+            index=int(self.order[position])
             self.cursor[i]+=self.n
         else:
             index=int(self.case_rng[i].integers(len(self.cases)))

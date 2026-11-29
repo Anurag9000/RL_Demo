@@ -56,7 +56,7 @@ class Shadow(Node):
                 'spatial_edges':box((self.n,12)),'visible_masks':box((self.n,)),
                 'detected_human_num':box((1,))}
         self.model=Policy(obs_spaces,box((2,)),base='selfAttn_merge_srnn',base_kwargs=policy_args).to(self.device)
-        from .checkpoints import load_weights,load_gst_args
+        from .checkpoints import check_gst_identity,gst_checkpoint_identity,load_weights,load_gst_args
         manifest=check_checkpoint(opts.checkpoint,opts.waffle_native_action,
             dict(waffle_speed=opts.speed,waffle_angular_speed=opts.angular_speed,
                  waffle_radius=opts.radius,waffle_sensor_range=opts.sensor_range,
@@ -76,6 +76,8 @@ class Shadow(Node):
             for path,key in ((opts.safety_calibration,'waffle_safety_sha'),(opts.detector_weights,'waffle_detector_sha')):
                 if hashlib.sha256(Path(path).read_bytes()).hexdigest()!=manifest.get(key):
                     raise ValueError('Deployment artifact mismatch: '+key)
+        if manifest.get('waffle_gst_identity') is not None:
+            check_gst_identity(manifest['waffle_gst_identity'],gst_checkpoint_identity(opts.gst_dir))
         self.model.load_state_dict(load_weights(opts.checkpoint,self.device),strict=True)
         self.model.eval()
         gst_args=load_gst_args(Path(opts.gst_dir)/'checkpoint'/'args.pickle')

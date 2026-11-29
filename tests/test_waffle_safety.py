@@ -17,7 +17,7 @@ class TestSafety(unittest.TestCase):
     def test_fail_closed(self):
         for kwargs in ({'fresh':False},{'armed':False},{'estop':True}):
             self.assertEqual(self.command(**kwargs),(0.,0.))
-        for ranges in ((.2,),(.01,),(float('nan'),),(float('inf'),),()):
+        for ranges in ((.2,),(.01,),(float('nan'),),(float('inf'),),(2.,float('-inf')),()):
             self.assertEqual(self.command(ranges),(0.,0.))
 
     def test_measured_speed_and_coverage(self):
@@ -25,5 +25,6 @@ class TestSafety(unittest.TestCase):
         import math
         self.assertTrue(scan_coverage([2.]*360,math.pi/180,.12,3.5))
         self.assertFalse(scan_coverage([2.]*180,math.pi/180,.12,3.5))
+        self.assertFalse(scan_coverage([2.]*360,math.pi/90,.12,3.5))
         self.assertFalse(scan_coverage([float('inf')]*45+[2.]*315,math.pi/180,.12,3.5))
         self.assertEqual(self.command((.53,),measured_speed=.26),(0.,0.))

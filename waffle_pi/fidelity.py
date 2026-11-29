@@ -124,7 +124,7 @@ def clearance_gate(scan,measured,target,limits,params,laser):
     v=target.sum(-1)*limits.wheel_radius/2
     speed=torch.maximum(v.clamp_min(0.),measured[:,0].abs())
     required=params['footprint']+params['sensor_offset']+params['margin']+speed*params['latency']+speed.square()/(2*params['braking'])
-    blocked=(~coverage)|(nearest<=required)|(torch.isfinite(scan)&(scan<laser['range_min'])).any(-1)
+    blocked=(~coverage)|(nearest<=required)|(scan<laser['range_min']).any(-1)
     blocked|=(measured[:,0].abs()>.26)|(measured[:,1].abs()>1.82)|(v<0.)
     return torch.where(blocked[:,None],0.,target),blocked
 

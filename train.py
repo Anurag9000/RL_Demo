@@ -29,14 +29,14 @@ def main():
 	if algo_args.waffle_init_cartesian and (not algo_args.resume or not algo_args.waffle_native_action or algo_args.waffle_eval_episodes):
 		raise ValueError('Cartesian initialization is a native training-only transfer option')
 
-	if algo_args.algo != 'ppo' or algo_args.seq_length != algo_args.num_steps:
-		raise ValueError("Use PPO and match seq_length to num_steps")
-	if algo_args.num_steps<=0 or algo_args.num_processes<=0 or algo_args.num_mini_batch<=0 or algo_args.num_processes % algo_args.num_mini_batch:
-		raise ValueError("num_processes must be divisible by num_mini_batch")
 	if algo_args.waffle_eval_episodes:
 		from waffle_pi.evaluate import run
 		return run(algo_args)
 
+	if algo_args.algo != 'ppo' or algo_args.seq_length != algo_args.num_steps:
+		raise ValueError("Use PPO and match seq_length to num_steps")
+	if algo_args.num_steps<=0 or algo_args.num_processes<=0 or algo_args.num_mini_batch<=0 or algo_args.num_processes % algo_args.num_mini_batch:
+		raise ValueError("num_processes must be divisible by num_mini_batch")
 	if algo_args.waffle_build_pool:
 		from waffle_pi.trajectory_pool import build
 		return build(algo_args)
@@ -180,10 +180,13 @@ def main():
 		# continue training from an existing model if resume = True
 		if algo_args.resume:
 			load_path = algo_args.load_path
-			from waffle_pi.checkpoints import load_weights
+			from waffle_pi.checkpoints import check_gst_identity,load_weights
 			from waffle_pi.native import check_checkpoint,profile_contract
-			check_checkpoint(load_path,algo_args.waffle_native_action and not algo_args.waffle_init_cartesian,
-				profile_contract(algo_args) if algo_args.waffle_native_action and not algo_args.waffle_init_cartesian else None)
+			native_resume=algo_args.waffle_native_action and not algo_args.waffle_init_cartesian
+			manifest=check_checkpoint(load_path,native_resume,
+				profile_contract(algo_args) if native_resume else None)
+			if native_resume:
+				check_gst_identity(manifest.get('waffle_gst_identity'),getattr(algo_args,'waffle_gst_identity',None))
 			actor_critic.load_state_dict(load_weights(load_path,'cpu'), strict=True)
 			print("Loaded the following checkpoint:", load_path)
 
@@ -370,7 +373,8 @@ def main():
 				if not os.path.exists(save_path):
 					os.mkdir(save_path)
 
-				torch.save(actor_critic.state_dict(), os.path.join(save_path, '%.5i'%j + ".pt"))
+				from waffle_pi.training_state import atomic_save
+				atomic_save(actor_critic.state_dict(),os.path.join(save_path,'%.5i'%j+".pt"))
 			if (algo_args.save_training_state or algo_args.continue_state) and (j % algo_args.save_interval==0 or j==num_updates-1):
 				from waffle_pi.training_state import save
 				save(os.path.join(algo_args.output_dir,'training_state.pt'),actor_critic,agent,algo_args,

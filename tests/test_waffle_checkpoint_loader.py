@@ -13,6 +13,25 @@ class CheckpointConfig(unittest.TestCase):
             p=Path(tmp)/'args.pickle'
             p.write_bytes(pickle.dumps(argparse.Namespace(obs_seq_len=5)))
             self.assertEqual(load_gst_args(p).obs_seq_len,5)
+    def test_gst_identity_changes_with_weight_or_metadata(self):
+        from waffle_pi.checkpoints import check_gst_identity,gst_checkpoint_identity
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)/'checkpoint'
+            d.mkdir()
+            args=d/'args.pickle'
+            args.write_bytes(pickle.dumps(argparse.Namespace(num_epochs=1,obs_seq_len=5)))
+            weights=d/'epoch_1.pt'
+            weights.write_bytes(b'weights')
+            first=gst_checkpoint_identity(d.parent)
+            check_gst_identity(first,gst_checkpoint_identity(d.parent))
+            weights.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError,'GST predictor differs'):
+                check_gst_identity(first,gst_checkpoint_identity(d.parent))
+            weights.write_bytes(b'weights')
+            args.write_bytes(pickle.dumps(argparse.Namespace(num_epochs=1,obs_seq_len=4)))
+            with self.assertRaisesRegex(ValueError,'GST predictor differs'):
+                check_gst_identity(first,gst_checkpoint_identity(d.parent))
+
     def test_reject_unexpected_class(self):
         with self.assertRaises(pickle.UnpicklingError):
             NamespaceUnpickler(io.BytesIO(pickle.dumps(Path('.')))).load()
