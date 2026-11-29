@@ -225,3 +225,31 @@ checkpoints and do not fill RAM or VRAM merely to achieve high utilization.
 Actual OpenCR/DYNAMIXEL/LDS firmware and hardware behavior, physical
 calibration, realistic humans, localization and full real-world validation
 remain as documented in GAZEBO_TRAINING.md.
+
+## Validation-stopped Waffle Pi retraining
+
+On gpu2, run `scripts/train_waffle_until_validated.py` with the qualified
+H100 Python, the mission `--run-root`, and a new `--output` directory
+inside its experiments folder. It runs the 16-world candidate and
+8-world control on separate GPU-local CPU sets with equal transitions per
+validation interval. Both use the same native physics, gate, detector,
+policy interval, FP32 learner and initial CrowdNav++ weights. The optional
+`--freeze-human-attention` controls both arms together. Use `--smoke` for
+a separate one-world, two-interval continuation and validation check.
+
+A 4,800-transition interval ends at an optimizer checkpoint. The next
+interval restores the optimizer and weights and starts a fresh simulator
+stream. Both arms use the same fixed 128 validation cases and evaluation
+seed. Per-stage files record rollout, GAE and learner wall times, plus
+worker reset, physics/IPC and detector totals. Worker totals overlap
+across worlds, so compare transition throughput using the separate
+training wall time. Wall time to the quality target includes validation.
+
+Three consecutive checkpoints must pass all three targets: 95% Wilson
+success lower bound at least 85%, 95% Wilson collision upper bound at most
+5%, and gate intervention at most 30%. A run without meaningful validation
+improvement for four intervals after at least six checks stops with the
+target unmet. An initial failure streak cannot consume the locked test.
+After the arms finish, the fastest qualified arm supplies one frozen
+checkpoint for the 500-case test. Only a qualifying test sets the
+campaign's convergence flag. The smoke never runs the test split.

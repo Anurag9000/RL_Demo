@@ -275,8 +275,10 @@ def main():
 					torch.cuda.synchronize(device)
 				return time.perf_counter()
 
+		phase_times=dict(rollout_s=0.,bootstrap_gae_s=0.,learner_s=0.)
 		# start the training loop
 		for j in range(num_updates):
+			phase_start=time.perf_counter()
 			if algo_args.benchmark_updates:
 				start_rollout=sync_clock()
 			# schedule learning rate if needed
@@ -337,6 +339,7 @@ def main():
 				episode_rewards.extend(torch.stack(completed_rewards)[torch.stack(completed_masks)].cpu().tolist())
 			if algo_args.benchmark_updates:
 				end_rollout=sync_clock()
+			phase_rollout=time.perf_counter()
 			# store the stepped experience to buffer
 			with torch.no_grad(), torch.autocast(device_type=device.type,dtype=torch.bfloat16,enabled=algo_args.amp_bf16):
 				rollouts_obs = {}
@@ -355,7 +358,11 @@ def main():
 
 			if algo_args.benchmark_updates:
 				end_gae=sync_clock()
+			phase_update=time.perf_counter()
 			value_loss, action_loss, dist_entropy = agent.update(rollouts)
+			phase_times['rollout_s']+=phase_rollout-phase_start
+			phase_times['bootstrap_gae_s']+=phase_update-phase_rollout
+			phase_times['learner_s']+=time.perf_counter()-phase_update
 			if algo_args.benchmark_updates:
 				end_learner=sync_clock()
 				elapsed=torch.tensor([end_rollout-start_rollout,end_gae-end_rollout,end_learner-end_gae],device=device)
@@ -431,7 +438,8 @@ def main():
 			with open(os.path.join(algo_args.output_dir,'training_summary.json'),'w') as handle:
 				json.dump(dict(updates=previous_updates+num_updates,transitions=previous_transitions+num_updates*algo_args.num_steps*algo_args.num_processes*world,
 					segment_updates=num_updates,segment_transitions=num_updates*algo_args.num_steps*algo_args.num_processes*world,
-					lr=agent.optimizer.param_groups[0]['lr'],entropy_coef=agent.entropy_coef,clip_param=agent.clip_param),handle,indent=2)
+					lr=agent.optimizer.param_groups[0]['lr'],entropy_coef=agent.entropy_coef,clip_param=agent.clip_param,
+					phase_wall_times_s=phase_times),handle,indent=2)
 	finally:
 		try:
 			if rank==0 and algo_args.waffle_gazebo:
