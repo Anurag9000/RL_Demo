@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.train_waffle_until_validated import evaluate_args, improves, passes, stop_reason, verify_metrics
+from scripts.train_waffle_until_validated import evaluate_args, improves, passes, select_arms, stop_reason, verify_metrics
 
 
 def metrics(success=.90, collision=.04, gate=.20):
@@ -9,6 +9,19 @@ def metrics(success=.90, collision=.04, gate=.20):
 
 
 class ValidationDriverTest(unittest.TestCase):
+    def test_single_arm_overrides_use_disjoint_gpu_local_worker_cores(self):
+        from unittest.mock import patch
+        with patch('os.sched_getaffinity',return_value=set(range(64))):
+            self.assertEqual(select_arms(False,'control8','48-63'),[('control8',8,1,'48-63')])
+            with self.assertRaises(ValueError):
+                select_arms(False,'control8','0-31')
+            with self.assertRaises(ValueError):
+                select_arms(False,'control8','48-60')
+            with self.assertRaises(ValueError):
+                select_arms(False,'both','48-63')
+            with self.assertRaises(ValueError):
+                select_arms(True,'control8',None)
+
     def test_gate_thresholds_and_streak(self):
         self.assertTrue(passes(metrics(.85, .05, .30)))
         self.assertFalse(passes(metrics(.84, .05, .30)))

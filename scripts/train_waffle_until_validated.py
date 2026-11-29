@@ -151,6 +151,25 @@ def arm(root, base, env, actor, worlds, args):
             return dict(reason=reason, streak=streak, worlds=worlds, **row)
 
 
+def select_arms(smoke, arm, cpu_set):
+    from gazebo_sim.hardware import parse_cpus
+    if smoke and arm != 'both':
+        raise ValueError('Smoke uses its own single-world setup')
+    setups = [('smoke', 1, 1, '32-63')] if smoke else [
+        ('candidate16', 16, 0, '0-31'), ('control8', 8, 1, '32-63')]
+    if arm != 'both':
+        setups = [setup for setup in setups if setup[0] == arm]
+    if cpu_set is not None:
+        if len(setups) != 1:
+            raise ValueError('CPU override requires a single arm')
+        name, worlds, gpu, default = setups[0]
+        chosen = parse_cpus(cpu_set)
+        if not chosen <= (parse_cpus(default) & os.sched_getaffinity(0)) or len(chosen) < 2*worlds:
+            raise ValueError('CPU override requires two available GPU-local cores per world')
+        setups = [(name, worlds, gpu, cpu_set)]
+    return setups
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-root', type=Path, required=True)
@@ -158,6 +177,9 @@ def main():
     parser.add_argument('--profile', type=Path, help='Use a separately qualified Gazebo profile')
     parser.add_argument('--seed', type=int, default=449)
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--arm', choices=('both','candidate16','control8'), default='both',
+                        help='Run one arm when comparing a new profile against a saved run')
+    parser.add_argument('--cpu-set', help='GPU-local CPUs for a single arm')
     parser.add_argument('--freeze-human-attention', action='store_true',
                         help='Freeze the human-human block in both arms')
     args = parser.parse_args()
@@ -173,8 +195,10 @@ def main():
     actor = repo / 'trained_models/GST_predictor_rand/checkpoints/41665.pt'
     if not actor.is_file():
         raise FileNotFoundError(actor)
-    setups = [('smoke', 1, 1, '32-63')] if args.smoke else [
-        ('candidate16', 16, 0, '0-31'), ('control8', 8, 1, '32-63')]
+    try:
+        setups = select_arms(args.smoke, args.arm, args.cpu_set)
+    except ValueError as exc:
+        parser.error(str(exc))
     root.mkdir()
     outcomes = {}
     launch = dict(source=subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),
