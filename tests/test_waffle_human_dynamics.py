@@ -18,6 +18,20 @@ class HumanDynamicsTests(unittest.TestCase):
             self.goals if goals is None else goals,self.radii,self.robot,self.robot_goal,
             .25,5.,tick,.25,config,np.random.default_rng(seed))
 
+    def test_waypoint_dwell_creates_a_fixed_departure_window(self):
+        world=PerWorld.__new__(PerWorld)
+        world.current_human_goals=np.array([[1.,0.]])
+        world.routes=np.array([[[1.,0.],[-1.,0.]]])
+        world.route=np.zeros(1,dtype=int)
+        world.dwell_remaining=np.zeros(1,dtype=int)
+        world.waypoint_dwell_ticks=2
+        world.human_dynamics=None
+        world.human_route_arrival_count=0
+        np.testing.assert_array_equal(world.next_human_goals([[1.,0.]]),[[1.,0.]])
+        np.testing.assert_array_equal(world.next_human_goals([[.7,0.]]),[[1.,0.]])
+        np.testing.assert_array_equal(world.next_human_goals([[.7,0.]]),[[-1.,0.]])
+        self.assertEqual(world.human_route_arrival_count,1)
+
     def test_nonrandomized_scheduled_update_never_samples_random_goals(self):
         cfg=dict(regime='nonrandomized',random_goal_changing=False,
                  route_policy='cyclic_waypoints')

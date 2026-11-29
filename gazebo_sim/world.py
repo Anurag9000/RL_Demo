@@ -33,6 +33,11 @@ def validate_gazebo_profile(profile,measured=False):
         raise ValueError('Invalid calibrated wheel contact parameters')
     if not .025<=g['leg_radius_m']<=.15 or not .05<=g['leg_separation_m']<=.4:
         raise ValueError('Invalid pedestrian leg proxy')
+    dwell=float(g.get('pedestrian_waypoint_dwell_s',0))
+    if not math.isfinite(dwell) or not 0<=dwell<=30 or not math.isclose(dwell/.25,round(dwell/.25),abs_tol=1e-7):
+        raise ValueError('Pedestrian dwell must be a whole number of policy steps')
+    if dwell and profile.get('human_dynamics'):
+        raise ValueError('Waypoint dwell and scheduled random goals require separate profiles')
     no_return_clear=g.get('sim_no_return_clear',False)
     if type(no_return_clear) is not bool or (measured and no_return_clear):
         raise ValueError('Simulated no-return handling requires an illustrative Gazebo profile')

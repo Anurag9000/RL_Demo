@@ -48,6 +48,7 @@ class PerWorld:
         self.worker=self.detector=None
         self.n=config.sim.human_num
         self.gate_dt=self.g['gate_dt']
+        self.waypoint_dwell_ticks=round(self.g.get('pedestrian_waypoint_dwell_s',0)/config.env.time_step)
         self.physics_iterations=round(self.gate_dt/self.g['physics_dt'])
         self.substeps=round(config.env.time_step/self.gate_dt)
         self.rng=np.random.default_rng(args.seed+100003*int(os.environ.get('RANK','0'))+index)
@@ -75,6 +76,7 @@ class PerWorld:
         self.speed=np.asarray([h['speed'] for h in scenario['humans']],np.float32)
         self.routes=np.asarray([h['waypoints'] for h in scenario['humans']],np.float32)
         self.route=np.zeros(self.n,dtype=np.int64)
+        self.dwell_remaining=np.zeros(self.n,dtype=np.int64)
         self.current_human_goals=self.routes[np.arange(self.n),self.route].copy()
         self.policy_tick=0
         self.human_velocity=np.zeros((self.n,2),np.float32)
@@ -228,7 +230,17 @@ class PerWorld:
         """Advance hidden crowd goals once per real or lookahead policy tick."""
         pos=np.asarray(positions,dtype=np.float32)
         reached=np.linalg.norm(self.current_human_goals-pos,axis=-1)<.15
-        self.human_route_arrival_count+=int(reached.sum())
+        dwell=getattr(self,'waypoint_dwell_ticks',0)
+        if dwell:
+            remaining=self.dwell_remaining
+            arrived=reached & (remaining==0)
+            depart=remaining==1
+            remaining[remaining>0]-=1
+            remaining[arrived]=dwell
+            self.human_route_arrival_count+=int(arrived.sum())
+            reached=depart
+        else:
+            self.human_route_arrival_count+=int(reached.sum())
         self.route=(self.route+reached.astype(np.int64))%self.routes.shape[1]
         # An assigned target persists until arrival or another scheduled change.
         self.current_human_goals[reached]=self.routes[np.flatnonzero(reached),self.route[reached]]

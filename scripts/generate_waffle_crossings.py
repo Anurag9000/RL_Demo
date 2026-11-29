@@ -37,7 +37,8 @@ def build(base, worker_sha):
     profile = json.loads(Path(base).read_text())
     if profile['status'] != 'illustrative':
         raise ValueError('Crossing profile must remain illustrative')
-    profile['gazebo'].update(sim_no_return_clear=True, worker_sha256=worker_sha)
+    profile['gazebo'].update(sim_no_return_clear=True, worker_sha256=worker_sha,
+                             pedestrian_waypoint_dwell_s=18.)
     # Keep documented refuge geometry in force. Scheduled free goals can put
     # pedestrians on the refuge and are a separate, harder regime.
     profile.pop('human_dynamics', None)
