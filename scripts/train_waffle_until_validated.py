@@ -74,9 +74,9 @@ def verify_metrics(metrics, split, episodes):
     return metrics
 
 
-def common_args(repo, run_root):
+def common_args(repo, run_root, profile=None):
     assets = {
-        '--waffle-fidelity-profile': repo / 'mission/profiles/waffle_gazebo_paper_randomized_500x3.json',
+        '--waffle-fidelity-profile': profile or repo / 'mission/profiles/waffle_gazebo_paper_randomized_500x3.json',
         '--waffle-gazebo-model': run_root / 'upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf',
         '--waffle-gazebo-worker': run_root / 'build/waffle_gazebo_worker_scan_values_20261129',
         '--waffle-detector-weights': run_root / 'models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth',
@@ -155,6 +155,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run-root', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--profile', type=Path, help='Use a separately qualified Gazebo profile')
     parser.add_argument('--seed', type=int, default=449)
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--freeze-human-attention', action='store_true',
@@ -165,7 +166,8 @@ def main():
     root = args.output.resolve()
     if not root.is_relative_to(run_root / 'experiments'):
         parser.error('--output must be under the run root experiments directory')
-    base = common_args(repo, run_root)
+    profile = args.profile.resolve(strict=True) if args.profile else None
+    base = common_args(repo, run_root, profile)
     if args.freeze_human_attention:
         base += ['--freeze-human-attention']
     actor = repo / 'trained_models/GST_predictor_rand/checkpoints/41665.pt'
@@ -177,6 +179,7 @@ def main():
     outcomes = {}
     launch = dict(source=subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),
                   smoke=args.smoke, seed=args.seed, setups=setups,
+                  profile=base[base.index('--waffle-fidelity-profile')+1],
                   freeze_human_attention=args.freeze_human_attention,
                   quality_target={'success_ci95_lower': .85, 'collision_ci95_upper': .05,
                                   'gate_max': .30, 'consecutive_passes': 3,

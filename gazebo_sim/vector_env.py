@@ -145,7 +145,8 @@ class PerWorld:
             if len(raw)!=self.laser['rays'] or not math.isclose(frame['min'],self.laser['range_min'],abs_tol=1e-5) or not math.isclose(frame['max'],self.laser['range_max'],abs_tol=1e-5):
                 raise RuntimeError('Gazebo scan geometry differs from profile')
             if self.laser['drop_probability']:
-                raw[self.rng.random(len(raw))<self.laser['drop_probability']]=np.inf
+                missing=np.nan if self.g.get('sim_no_return_clear') else np.inf
+                raw[self.rng.random(len(raw))<self.laser['drop_probability']]=missing
             geometry=ScanGeometry.from_metadata(len(raw),frame['angle_min'],frame['angle_max'],frame['angle_step'])
             if self.geometry is not None and geometry!=self.geometry:
                 raise RuntimeError('Unexpected scan geometry change')
@@ -209,6 +210,11 @@ class PerWorld:
 
     def guard(self,requested):
         raw,f=self.scan
+        # A positive infinity from this Gazebo worker is a cast ray with no
+        # hit within range. NaNs remain missing and negative infinity remains
+        # too close. Keep detector input and the ROS gate behavior unchanged.
+        if self.g.get('sim_no_return_clear'):
+            raw=np.where(np.isposinf(raw),f['max'],raw)
         v,w=requested
         fresh=(not self.fault and self.points is not None and 0<=self.state['time']-f['stamp']<=.5
                and scan_coverage(raw,f['angle_step'],f['min'],f['max']))

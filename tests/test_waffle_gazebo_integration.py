@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 from gazebo_sim.world import training_world,validate_gazebo_profile
-from gazebo_sim.vector_env import GazeboVecEnv
+from gazebo_sim.vector_env import GazeboVecEnv,PerWorld
 from gazebo_sim.worker import Worker
 from waffle_pi.dynamics import DriveLimits
 from waffle_pi.native import safety_parameters
@@ -69,6 +69,29 @@ class FakeDetector:
 
 
 class Integration(unittest.TestCase):
+    def test_simulated_no_return_does_not_mask_missing_or_too_close(self):
+        world=PerWorld.__new__(PerWorld)
+        world.g={}
+        world.cfg=SimpleNamespace(waffle_safety=safety_parameters(None,.25))
+        world.state={'time':1.,'twist':[0.,0.]}
+        world.fault=False
+        world.points=np.empty((0,2))
+        meta={'stamp':1.,'min':.12,'max':3.5,'angle_step':2*math.pi/360}
+        rays=np.full(360,2.)
+        rays[:45]=np.inf
+        world.scan=rays,meta
+        self.assertEqual(world.guard((.08,0.)),((0.,0.),True))
+        world.g={'sim_no_return_clear':True}
+        self.assertFalse(world.guard((.08,0.))[1])
+        self.assertTrue(np.isposinf(rays[0]))
+        rays[0]=-np.inf
+        self.assertEqual(world.guard((.08,0.)),((0.,0.),True))
+        rays[:45]=np.nan
+        self.assertEqual(world.guard((.08,0.)),((0.,0.),True))
+        rays[:45]=np.inf
+        meta['stamp']=0.
+        self.assertEqual(world.guard((.08,0.)),((0.,0.),True))
+
     def test_worker_eof_reports_process_and_stdout_tail(self):
         with tempfile.TemporaryDirectory() as tmp:
             worker=Worker.__new__(Worker)

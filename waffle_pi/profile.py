@@ -87,6 +87,8 @@ def configure(config, args):
                 os.environ['WAFFLE_GAZEBO_PODMAN_IMAGE']=image
                 args.waffle_gazebo_image_id=image
                 args.waffle_gazebo_container_worker=entrypoint
+            if g.get('sim_no_return_clear') and g['worker_sha256']!=args.waffle_gazebo_worker_sha:
+                raise ValueError('Worker differs from the qualified no-return scan protocol')
             if args.waffle_safety_calibration:
                 args.waffle_safety_sha=hashlib.sha256(Path(args.waffle_safety_calibration).read_bytes()).hexdigest()
             if args.waffle_require_measured and g.get('safety_sha256')!=args.waffle_safety_sha:
