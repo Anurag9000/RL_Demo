@@ -117,6 +117,20 @@ class Integration(unittest.TestCase):
                 self.assertFalse(bool(done.any()))
                 self.assertEqual(tuple(obs['spatial_edges'].shape),(2,1,12))
                 self.assertTrue(bool((env.last_path>0).all()))
+                scan=env.worlds[0].state['scans'][0].copy()
+                scan.update(stamp=env.worlds[0].state['time']+.05,
+                            ranges=['-inf','nan',None]+[2.]*357)
+                state=dict(env.worlds[0].state,time=scan['stamp'],scans=[scan])
+                env.worlds[0].state=state
+                env.worlds[0].ingest(state)
+                raw,_=env.worlds[0].scan
+                self.assertTrue(np.isneginf(raw[0]))
+                self.assertTrue(np.isnan(raw[1]))
+                self.assertTrue(np.isposinf(raw[2]))
+                self.assertEqual(env.worlds[0].guard((.05,0.)),((0.,0.),True))
+                # The fake worker owns an independent clock. Advance it by the
+                # same interval as the synthetic scan fed into the world.
+                env.worlds[0].worker.time=scan['stamp']
                 from unittest.mock import Mock
                 detector=env.worlds[0].detector
                 detector.detect=Mock(side_effect=ValueError('invalid scan'))

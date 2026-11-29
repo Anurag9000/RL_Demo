@@ -259,7 +259,12 @@ class ScanBuffer {
   void append(json &frame,const gz::msgs::LaserScan &s) {
     if(!data) {
       json ranges=json::array();
-      for(auto r:s.ranges())ranges.push_back(std::isfinite(r)?json(r):json(nullptr));
+      for(auto r:s.ranges()) {
+        if(std::isfinite(r))ranges.push_back(r);
+        else if(std::isnan(r))ranges.push_back("nan");
+        else if(std::signbit(r))ranges.push_back("-inf");
+        else ranges.push_back(nullptr);  // legacy encoding for no return
+      }
       frame["ranges"]=std::move(ranges);
       return;
     }
@@ -267,7 +272,7 @@ class ScanBuffer {
     if(n>4096||used+n>capacity)throw std::runtime_error("shared scan capacity exceeded");
     frame["range_offset"]=used;
     frame["range_count"]=n;
-    for(auto r:s.ranges())data[used++]=std::isfinite(r)?static_cast<float>(r):std::numeric_limits<float>::infinity();
+    for(auto r:s.ranges())data[used++]=static_cast<float>(r);
   }
  private:
   float *data=nullptr;

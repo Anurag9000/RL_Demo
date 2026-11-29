@@ -100,6 +100,10 @@ def score_trace_directory(directory):
     if not files:
         raise ValueError(f'no trace .npz files in {directory}')
     episodes=[score_trace_file(p) for p in files]
+    for key in ('split','seed','profile_sha256','checkpoint_sha256',
+                'detector_sha256','model_sdf_sha256','worker_sha256'):
+        if len({episode[key] for episode in episodes})!=1:
+            raise ValueError(f'mixed trace provenance for {key} in {directory}')
     events=sum(x['intrusion_steps'] for x in episodes)
     sd_sum=sum(x['sd_sum_m'] for x in episodes)
     return dict(trace_count=len(episodes),episodes=episodes,

@@ -90,6 +90,10 @@ class PaperMetrics(unittest.TestCase):
             self.assertEqual(result['episodes'][0]['checkpoint_sha256'],'checkpoint')
             self.assertEqual(result['episodes'][0]['human_ids'],['person_0'])
             self.assertEqual(result['episodes'][0]['human_time_end'],3.25)
+            base_intrude['checkpoint_sha256']=np.asarray('other checkpoint')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            with self.assertRaisesRegex(ValueError,'mixed trace provenance for checkpoint_sha256'):
+                score_trace_directory(root)
 
     def test_offline_metrics_are_reported_after_float32_aggregate_parity(self):
         episode=[dict(scenario_id='case',paper_itr=float(np.float32(.4)),paper_sd_m=.70000001,
