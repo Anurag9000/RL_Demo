@@ -60,3 +60,11 @@ def test_attention_off_flags_and_forecast_scores():
     scores = score_forecasts([(humans[0], [True], prediction, [True], prediction, [True])], humans)
     assert scores['paired_forecasts'] == 1
     assert scores['gst_ade_sum_m'] == 0. and scores['persistence_fde_sum_m'] == .5
+
+
+def test_route_inside_inflated_margin_does_not_point_through_box():
+    route = StaticRoute([2., 0.], [[-.2, -.2, .2, .2]], 3., .49)
+    waypoint, distance = route.next(np.array([-.5, 0.]))
+    assert waypoint[0] < 0.
+    assert abs(waypoint[1]) > .6
+    assert distance > 2.5

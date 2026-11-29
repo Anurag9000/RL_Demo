@@ -19,8 +19,8 @@ dedicated supervised stopping evidence and measured LiDAR extrinsics.
 The profile has static-only, moving-only and mixed episodes with
 split-specific clutter, turns at spawn, and explicit pedestrian paths.
 Scheduled random goals reject segments through static geometry. Training
-uses a bounded, discounted route-distance potential, actual clearance and
-outcomes. Static geometry used for reward never enters the observations.
+uses bounded route-distance reduction, actual clearance and outcomes.
+A stationary step receives zero progress reward, including on timeout. Static geometry used for reward never enters the observations.
 Predicted personal-zone overlap no longer incurs additive collision-like
 penalties. The reference controller uses privileged route and pedestrian
 states to check scene feasibility. It is separate from the learned policy.

@@ -78,7 +78,7 @@ class PerWorld:
         self.rectangles=scenario.get('rectangles_m',self.profile['scene']['rectangles_m'])
         self.static_rect=torch.as_tensor(self.rectangles,dtype=torch.float32).reshape(-1,4)
         if self.obstacle_policy:
-            self.static_route=StaticRoute(self.goal,self.rectangles,self.cfg.sim.arena_size,.49)
+            self.static_route=StaticRoute(self.goal,self.rectangles,self.cfg.sim.arena_size,.49,self.cfg.robot.radius)
         self.episode_gate_steps=0
         self.episode_reward=0.
         self.episode_min_human=self.episode_min_static=math.inf
@@ -425,13 +425,11 @@ class PerWorld:
                                      self.cfg.env.time_step,self.profile['reward']))
         if self.obstacle_policy:
             new_cost=self.static_route.next(prev[:2])[1]
-            # Bounded discounted potential difference rewards progress around a
-            # block and telescopes across safe waits and temporary detours.
+            # Actual route-distance reduction supplies the immediate learning
+            # signal. A stationary step has zero progress, including timeouts.
             profile=self.profile['reward']
-            potential_before=-min(6.,old_cost)
-            potential_after=0. if outcome else -min(6.,new_cost)
             dt=self.cfg.env.time_step
-            terms=dict(progress=profile['progress']*(self.args.gamma*potential_after-potential_before),
+            terms=dict(progress=profile['progress']*(min(6.,old_cost)-min(6.,new_cost)),
                        time=-profile['time']*dt,turn=-profile['turn']*turn**2/dt,
                        intervention=-profile['intervention']*intervened*dt,
                        human_clearance=-profile['human_clearance']*max(0.,profile['human_margin']-clearance)*dt,

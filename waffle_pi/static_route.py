@@ -25,8 +25,10 @@ def clear_segment(start, end, rectangles):
 
 
 class StaticRoute:
-    def __init__(self, goal, rectangles, arena, clearance):
-        self.rectangles = np.asarray(rectangles, dtype=float).reshape(-1, 4) + [-clearance, -clearance, clearance, clearance]
+    def __init__(self, goal, rectangles, arena, clearance, robot_radius=.25):
+        raw = np.asarray(rectangles, dtype=float).reshape(-1, 4)
+        self.solids = raw + [-robot_radius, -robot_radius, robot_radius, robot_radius]
+        self.rectangles = raw + [-clearance, -clearance, clearance, clearance]
         nodes = [goal]
         for x0, y0, x1, y1 in self.rectangles:
             for corner in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)):
@@ -51,7 +53,13 @@ class StaticRoute:
         for i in order:
             if distances[i] < math.inf and clear_segment(position, self.nodes[i], self.rectangles):
                 return self.nodes[i], distances[i]
-        # inside the inflated margin: keep the potential defined with a
-        # continuous lower bound. True overlap still terminates independently.
-        i = order[0]
-        return self.nodes[i], distances[i]
+        # Inside an inflated obstacle, reach a visible boundary corner before
+        # following the graph. The direct line to the goal crosses the solid.
+        inside = np.all((position > self.rectangles[:, :2]) &
+                        (position < self.rectangles[:, 2:]), axis=1)
+        if inside.any():
+            others = self.rectangles[~inside]
+            for i in order:
+                if i and np.isfinite(distances[i]) and clear_segment(position, self.nodes[i], others) and clear_segment(position, self.nodes[i], self.solids):
+                    return self.nodes[i], distances[i]
+        return self.nodes[0], math.inf
