@@ -308,6 +308,24 @@ See [H100_EPYC_TRAINING.md](H100_EPYC_TRAINING.md) for the new native shared-mem
 
 ## Paper-regime training launcher
 
+The fresh H100 paper-regime launcher defaults to the revised worker that
+preserves too-close, invalid, and no-return LiDAR readings separately. Use a
+matching image and host executable. To rebuild from the original Harmonic
+mission image:
+
+~~~sh
+podman build --pull=never -f gazebo_sim/Containerfile.rebuild \
+  -t localhost/waffle-gazebo-harmonic:scan-values-20261129 gazebo_sim
+container=$(podman create localhost/waffle-gazebo-harmonic:scan-values-20261129)
+podman cp "$container:/usr/local/bin/waffle_gazebo_worker" \
+  "$WAFFLE_RUN_ROOT/build/waffle_gazebo_worker_scan_values_20261129"
+podman rm "$container"
+~~~
+
+Set both `WAFFLE_WORKER` and `WAFFLE_GAZEBO_PODMAN_IMAGE` to reproduce a
+historical worker contract or use a separately qualified build. Existing
+checkpoints retain their recorded worker and image contract.
+
 Run the committed script on the H100 with the qualified run-root and Python
 environment exported. It locks each run ID, records launch arguments and exit
 status, loads the official randomized actor with a fresh PPO optimizer, and

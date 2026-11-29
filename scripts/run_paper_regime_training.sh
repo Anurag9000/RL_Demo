@@ -12,7 +12,7 @@ REPO=${WAFFLE_REPO_ROOT:-$(cd -- "$SCRIPT_DIR/.." && pwd)}
 ROOT=$WAFFLE_RUN_ROOT
 PROFILE=$REPO/mission/profiles/waffle_gazebo_paper_${REGIME}_500x3.json
 MODEL=${WAFFLE_MODEL:-$ROOT/upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf}
-WORKER=${WAFFLE_WORKER:-$ROOT/build/waffle_gazebo_worker}
+WORKER=${WAFFLE_WORKER:-$ROOT/build/waffle_gazebo_worker_scan_values_20261129}
 DETECTOR=${WAFFLE_DETECTOR:-$ROOT/models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth}
 ACTOR=${WAFFLE_ACTOR:-$REPO/trained_models/GST_predictor_rand/checkpoints/41665.pt}
 OUT=$ROOT/experiments/$RUN_ID
@@ -30,7 +30,7 @@ flock -n 9 || { echo "duplicate run lock: $RUN_ID" >&2; exit 75; }
 source "$WAFFLE_VENV/bin/activate"
 export CUDA_VISIBLE_DEVICES=$GPU
 export PYTHONPATH="$ROOT/python-deps-np126:$REPO:$ROOT/python-deps:$ROOT/upstream/2D_lidar_person_detection/dr_spaam"
-export WAFFLE_GAZEBO_PODMAN_IMAGE=${WAFFLE_GAZEBO_PODMAN_IMAGE:-localhost/waffle-gazebo-harmonic:mission-20261126}
+export WAFFLE_GAZEBO_PODMAN_IMAGE=${WAFFLE_GAZEBO_PODMAN_IMAGE:-localhost/waffle-gazebo-harmonic:scan-values-20261129}
 export WAFFLE_GAZEBO_RESOURCE_PATH=${WAFFLE_GAZEBO_RESOURCE_PATH:-$ROOT/upstream/turtlebot3_simulations/turtlebot3_gazebo/models}
 export WAFFLE_GAZEBO_CONTAINER_WORKER=${WAFFLE_GAZEBO_CONTAINER_WORKER:-/usr/local/bin/waffle_gazebo_worker}
 export CUDA_DEVICE_ORDER=PCI_BUS_ID OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONUNBUFFERED=1

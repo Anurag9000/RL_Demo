@@ -1,0 +1,8 @@
+ARG GAZEBO_BASE_IMAGE=localhost/waffle-gazebo-harmonic:mission-20261126
+FROM ${GAZEBO_BASE_IMAGE}
+
+COPY CMakeLists.txt worker.cc /tmp/waffle-scan-values/
+RUN cmake -S /tmp/waffle-scan-values -B /tmp/waffle-scan-values/build -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /tmp/waffle-scan-values/build --parallel 2 \
+ && install /tmp/waffle-scan-values/build/waffle_gazebo_worker /usr/local/bin/waffle_gazebo_worker \
+ && rm -rf /tmp/waffle-scan-values
