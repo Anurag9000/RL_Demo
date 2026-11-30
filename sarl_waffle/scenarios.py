@@ -1,0 +1,39 @@
+"""Generate the upstream paper circle-crossing cases for Gazebo."""
+import configparser
+from types import SimpleNamespace
+from pathlib import Path
+from crowd_sim.envs.crowd_sim import CrowdSim
+from crowd_sim.envs.utils.robot import Robot
+
+
+class PaperScenarios:
+    def __init__(self, robot_radius=.25, robot_speed=.1, time_limit=120):
+        config = configparser.RawConfigParser()
+        path = Path(__file__).resolve().parents[1] / "third_party/sarl/crowd_nav/configs/env.config"
+        if not config.read(path):
+            raise FileNotFoundError(path)
+        # Waffle speed makes the original 25 s limit shorter than the minimum
+        # straight-line traversal time for the original 8 m route.
+        config.set("robot", "radius", str(robot_radius))
+        config.set("robot", "v_pref", str(robot_speed))
+        config.set("env", "time_limit", str(int(time_limit)))
+        self.env = CrowdSim()
+        self.env.configure(config)
+        robot = Robot(config, "robot")
+        robot.set_policy(SimpleNamespace(multiagent_training=True, kinematics="unicycle", time_step=.25))
+        self.env.set_robot(robot)
+        self.env.time_limit = int(time_limit)
+
+    def generate(self, phase, case=None):
+        if phase not in ("train", "val", "test"):
+            raise ValueError("invalid upstream split")
+        self.env.reset(phase, test_case=case)
+        robot = self.env.robot
+        return dict(id="paper-" + phase + "-" + str(self.env.case_counter[phase] - 1),
+                    split="validation" if phase == "val" else phase,
+                    robot_start=[float(robot.px),float(robot.py),float(robot.theta)],
+                    robot_goal=[float(robot.gx),float(robot.gy)], rectangles_m=[],
+                    humans=[dict(start=[float(h.px),float(h.py)], radius=float(h.radius),
+                                 speed=float(h.v_pref),
+                                 waypoints=[[float(h.gx),float(h.gy)],[float(h.gx),float(h.gy)]])
+                            for h in self.env.humans])
