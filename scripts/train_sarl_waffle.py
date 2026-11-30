@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Train the original SARL value method using native Waffle Gazebo observations."""
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+# Load the Waffle configuration without importing the incompatible, similarly
+# named CrowdNav++ package. The authors use that package name for SARL too.
+spec = importlib.util.spec_from_file_location("waffle_config", ROOT / "crowd_nav/configs/config.py")
+waffle_config = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(waffle_config)
+sys.path.insert(0, str(ROOT / "third_party/sarl"))
+
+import configparser
+import numpy as np
+import torch
+from arguments import get_args
+from crowd_nav.utils.explorer import Explorer
+from crowd_nav.utils.memory import ReplayMemory
+from crowd_nav.utils.trainer import Trainer
+from crowd_sim.envs.utils.info import ReachGoal, Collision
+from sarl_waffle.expert import WaffleORCA
+from sarl_waffle.gazebo_env import PaperGazebo, RobotProxy
+from sarl_waffle.policy import WaffleSARL
+from sarl_waffle.scenarios import PaperScenarios
+
+
+def environment(run_root, output, seed, device):
+    profile = ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"
+    model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
+    worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
+    detector = run_root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth"
+    argv = ["--waffle-pi", "--waffle-native-action", "--waffle-gazebo",
+            "--waffle-humans", "5", "--waffle-arena", "5", "--waffle-timeout", "120",
+            "--waffle-speed", ".1", "--num-processes", "1", "--seed", str(seed),
+            "--waffle-fidelity-profile", str(profile), "--waffle-gazebo-model", str(model),
+            "--waffle-gazebo-worker", str(worker), "--waffle-detector-weights", str(detector),
+            "--waffle-gazebo-detector-device", str(device), "--waffle-gazebo-logs", str(output / "workers")]
+    args = get_args(argv)
+    cfg = waffle_config.Config(args)
+    # Keep the original open circle scene and human routes, not the unrelated
+    # obstacle-bank reward or waypoint dwell from the source hardware profile.
+    cfg.fidelity["scene"]["arena_half_extent_m"] = 5.
+    cfg.fidelity["scene"]["rectangles_m"] = []
+    cfg.fidelity.pop("human_dynamics", None)
+    cfg.fidelity["gazebo"]["obstacle_policy"] = False
+    cfg.fidelity["gazebo"]["pedestrian_waypoint_dwell_s"] = 0
+    cfg.humans.radius = .3
+    cfg.env.time_step = .25
+    robot = RobotProxy(cfg.env.time_step, cfg.robot.v_pref)
+    scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.env.time_limit)
+    return PaperGazebo(cfg, args, device, output / "workers", scenarios, robot), robot, cfg
+
+
+def policy_for(cfg, device):
+    config = configparser.RawConfigParser()
+    config.read(ROOT / "third_party/sarl/crowd_nav/configs/policy.config")
+    config.set("action_space", "kinematics", "unicycle")
+    # LM-SARL is the full paper model with the human-human occupancy map.
+    config.set("sarl", "with_om", "true")
+    policy = WaffleSARL(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
+    policy.configure(config)
+    policy.set_device(device)
+    return policy
+
+
+def evaluate(env, robot, policy, episodes):
+    policy.set_phase("val")
+    robot.set_policy(policy)
+    success = collision = 0
+    for _ in range(episodes):
+        state, done = env.reset("val"), False
+        while not done:
+            state, _, done, info = env.step(robot.act(state))
+        success += isinstance(info, ReachGoal)
+        collision += isinstance(info, Collision)
+    return {"episodes": episodes, "successes": success, "collisions": collision,
+            "success_rate": success/episodes, "collision_rate": collision/episodes}
+
+
+def save(path, value):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    torch.save(value, tmp)
+    os.replace(tmp, path)
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--run-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=457)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--probe-steps", type=int, default=0)
+    args=parser.parse_args()
+    root=args.run_root.resolve(strict=True)
+    output=args.output.resolve()
+    if not output.is_relative_to(root / "experiments"):
+        raise ValueError("output must be inside the mission experiments directory")
+    output.mkdir(parents=True,exist_ok=False)
+    torch.set_num_threads(1)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    device=torch.device(args.device)
+    if device.type=="cuda" and not torch.cuda.is_available():
+        raise RuntimeError("requested CUDA is not available")
+    manifest={"method":"LM-SARL", "paper":"arxiv:1809.08835", "seed":args.seed,
+              "upstream_commit":"20d678085c06831e658a65b9e20c8bb6f6ecdc10",
+              "optimizer":"Adam (paper; upstream release uses SGD)",
+              "imitation_episodes":3000,"imitation_epochs":50,"imitation_lr":.01,
+              "rl_lr":.001,"batch_size":100,"rl_batches":100,"gamma":.9,
+              "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":5000,
+              "time_step":.25,"episode_limit_s":120,"robot_speed_mps":.1,"yaw_limit_radps":.5,
+              "episode_limit_reason":"paper 8m route requires at least 80s at 0.1m/s",
+              "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
+              "action":"differential drive", "scenarios":"upstream circle crossing, five humans",
+              "probe_steps":args.probe_steps,"status":"starting"}
+    (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+    env,robot,cfg=environment(root,output,args.seed,device)
+    policy=policy_for(cfg,device)
+    expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
+    try:
+        if args.probe_steps:
+            robot.set_policy(expert)
+            state=env.reset("train")
+            observed=[]
+            for i in range(args.probe_steps):
+                observed.append(state)
+                action=robot.act(state)
+                state,reward,done,info=env.step(action)
+                print("probe",i,"action",action,"reward",reward,"done",done,"detected",len(state.human_states),flush=True)
+                if done: break
+            policy.set_phase("val");robot.set_policy(policy);policy.set_env(env)
+            action=robot.act(state)
+            print("probe SARL action",action,flush=True)
+            # Exercise the original imitation return builder and trainer on
+            # real observations with synthetic probe rewards, without saving
+            # a model or counting this probe as a training episode.
+            sample_memory=ReplayMemory(100)
+            sample_explorer=Explorer(env,robot,device,sample_memory,policy.gamma,target_policy=policy)
+            sample_explorer.update_memory(observed,[None]*len(observed),[0.]*len(observed),True)
+            sample_trainer=Trainer(policy.model,sample_memory,device,100)
+            sample_trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.01)
+            loss=sample_trainer.optimize_epoch(1)
+            if not np.isfinite(loss): raise RuntimeError("non-finite probe training loss")
+            print("probe imitation replay and optimization",len(sample_memory),float(loss),flush=True)
+            manifest["status"]="probe_passed"
+            (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+            return
+        memory=ReplayMemory(100000)
+        trainer=Trainer(policy.get_model(),memory,device,100)
+        explorer=Explorer(env,robot,device,memory,policy.gamma,target_policy=policy)
+        trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.01)
+        robot.set_policy(expert)
+        manifest["status"]="imitation_data"
+        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+        for episode in range(3000):
+            explorer.run_k_episodes(1,"train",update_memory=True,imitation_learning=True,episode=episode)
+            print("imitation",episode+1,"memory",len(memory),flush=True)
+            if (episode+1)%50==0:
+                save(output / "imitation_progress.pt",dict(episodes=episode+1,memory=memory.memory,
+                     memory_position=memory.position,torch_rng=torch.get_rng_state(),numpy_rng=np.random.get_state()))
+        if not len(memory): raise RuntimeError("ORCA supplied no usable demonstration episodes")
+        manifest["status"]="imitation_optimizing"
+        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+        trainer.optimize_epoch(50)
+        save(output / "il_model.pt",policy.model.state_dict())
+        explorer.update_target_model(policy.model)
+        policy.set_env(env)
+        robot.set_policy(policy)
+        trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
+        manifest["status"]="reinforcement_learning"
+        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+        streak=0
+        episode=0
+        while True:
+            policy.set_epsilon(.5-(.4*min(episode,5000)/5000))
+            if episode % 1000 == 0:
+                metrics=evaluate(env,robot,policy,100)
+                metrics["episode"]=episode
+                with (output / "validation.jsonl").open("a") as handle:
+                    handle.write(json.dumps(metrics)+"\n")
+                streak=streak+1 if metrics["success_rate"]>=.9 and metrics["collision_rate"]<=.05 else 0
+                print("validation",metrics,"streak",streak,flush=True)
+                if streak>=3: break
+            robot.set_policy(policy)
+            explorer.run_k_episodes(1,"train",update_memory=True,episode=episode)
+            trainer.optimize_batch(100)
+            episode+=1
+            if episode%50==0: explorer.update_target_model(policy.model)
+            if episode%1000==0:
+                save(output / "rl_checkpoint.pt",dict(episode=episode,model=policy.model.state_dict(),
+                    optimizer=trainer.optimizer.state_dict(),memory=memory.memory,memory_position=memory.position,
+                    torch_rng=torch.get_rng_state(),numpy_rng=np.random.get_state()))
+        save(output / "converged_model.pt",policy.model.state_dict())
+        manifest["status"]="validation_target_reached"
+        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+    finally:
+        env.close()
+
+
+if __name__=="__main__":
+    main()
