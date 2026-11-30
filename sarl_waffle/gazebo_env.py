@@ -1,0 +1,89 @@
+"""Adapter from upstream SARL Explorer to the real Gazebo worker interface."""
+import math
+import numpy as np
+from crowd_sim.envs.utils.action import ActionXY
+from crowd_sim.envs.utils.state import FullState, ObservableState, JointState
+from crowd_sim.envs.utils.info import Collision, Danger, Nothing, ReachGoal, Timeout
+from gazebo_sim.vector_env import PerWorld
+from sarl_waffle.actions import twist_to_latent
+from sarl_waffle.observation import joint_state
+
+
+class RobotProxy:
+    """Present measured joint states directly to the upstream Explorer."""
+    def __init__(self, time_step, v_pref):
+        self.time_step = time_step
+        self.v_pref = v_pref
+        self.policy = None
+
+    def set_policy(self, policy):
+        self.policy = policy
+
+    def act(self, state):
+        return self.policy.predict(state)
+
+
+class PaperGazebo:
+    def __init__(self, config, args, device, root, scenarios, robot):
+        self.cfg, self.args, self.robot = config, args, robot
+        self.world = PerWorld(config, args, device, root, 0)
+        self.scenarios = scenarios
+        self.time_limit = config.env.time_limit
+        self.time_step = config.env.time_step
+        self.global_time = 0.
+        self.case_size = {"val": 100, "test": 500}
+        self.current = None
+
+    def reset(self, phase):
+        case = self.scenarios.generate(phase)
+        obs = self.world.reset(case)
+        self.global_time = 0.
+        self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius)
+        return self.current
+
+    def _crowd_velocities(self):
+        # Original paper pedestrians each run their own ORCA policy, observing
+        # other humans but not the invisible robot.
+        positions = np.asarray(self.world.state["humans"], dtype=float)
+        velocities = np.asarray(self.world.human_velocity, dtype=float)
+        result = []
+        for i, h in enumerate(self.scenarios.env.humans):
+            own = FullState(*positions[i], *velocities[i], h.radius, h.gx, h.gy, h.v_pref, 0.)
+            others = [ObservableState(*positions[j], *velocities[j], other.radius)
+                      for j, other in enumerate(self.scenarios.env.humans) if i != j]
+            action = h.policy.predict(JointState(own, others))
+            result.append((action.vx, action.vy))
+        return result
+
+    def step(self, action):
+        v, w = float(action.v), float(action.r) / self.time_step
+        latent = twist_to_latent(v,w,self.cfg.waffle_limits.max_linear,self.cfg.waffle_limits.max_angular)
+        obs, _, _, metrics = self.world.step(latent, self._crowd_velocities())
+        # Upstream checks the timeout at the start of the action, then checks
+        # collision and success. Gazebo supplies swept physical clearance.
+        if self.global_time >= self.time_limit - 1:
+            reward, done, info = 0., True, Timeout()
+        elif metrics["outcome"] == 2:
+            reward, done, info = -.25, True, Collision()
+        elif metrics["outcome"] == 1:
+            reward, done, info = 1., True, ReachGoal()
+        elif metrics["last_clearance"] < .2:
+            d = metrics["last_clearance"]
+            reward, done, info = (d - .2) * .5 * self.time_step, False, Danger(d)
+        else:
+            reward, done, info = 0., False, Nothing()
+        self.global_time += self.time_step
+        self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius)
+        return self.current, reward, done, info
+
+    def onestep_lookahead(self, action):
+        # The real robot cannot query future pedestrian truth. Use tracked
+        # velocities to make the required one-step observation prediction.
+        policy = self.robot.policy
+        own = policy.propagate(self.current.self_state, action)
+        humans = [policy.propagate(h, ActionXY(h.vx,h.vy)) for h in self.current.human_states]
+        reward = policy.compute_reward(own, humans)
+        return humans, reward, False, Nothing()
+
+    def close(self):
+        self.world.close()
