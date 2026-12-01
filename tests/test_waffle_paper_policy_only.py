@@ -62,6 +62,28 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             finally:
                 world.close()
 
+    def test_policy_only_trace_records_mode_and_scores_forecast(self):
+        import numpy as np
+        from gazebo_sim.vector_env import GazeboVecEnv
+        with tempfile.TemporaryDirectory() as tmp:
+            world=SimpleNamespace(truth_robot_trace=np.zeros((2,2)),
+                truth_human_trace=np.zeros((6,1,2)),truth_time_trace=np.arange(6)*.25,
+                steps=1,radius=np.array([.3]),truth_human_ids=np.array([0]),obstacle_policy=False,
+                forecasts=[(np.zeros((1,2)),np.array([True]),np.zeros((1,5,2)),
+                            np.array([True]),np.zeros((1,5,2)),np.array([True]))])
+            env=GazeboVecEnv.__new__(GazeboVecEnv)
+            env.worlds=[world];env.eval_trace_dir=Path(tmp)
+            env.cfg=SimpleNamespace(robot=SimpleNamespace(radius=.25),env=SimpleNamespace(time_step=.25))
+            env.args=SimpleNamespace(waffle_scene_split='validation',seed=7,waffle_paper_policy_only=True)
+            env.eval_hashes={key:'fixture' for key in ('profile_sha256','checkpoint_sha256',
+                'detector_sha256','model_sdf_sha256','worker_sha256')}
+            env._save_eval_trace(0,0,'case',1,{'paper_sd_m':None,'outcome':2,'paper_itr':0.})
+            trace=next(Path(tmp).glob('*.npz'))
+            with np.load(trace) as data: self.assertTrue(data['waffle_paper_policy_only'].item())
+            score=json.loads(trace.with_suffix('.forecast.json').read_text())
+            self.assertEqual(score['paired_forecasts'],1)
+            self.assertEqual(score['gst_ade_sum_m'],0.)
+
     def test_checkpoint_mode_is_not_interchangeable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); (root/'checkpoints').mkdir()
