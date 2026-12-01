@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 import numpy as np
 from waffle_pi.paper_metrics import intrusion_metrics, aggregate_intrusion_metrics, aggregate_success_navigation_metrics, paper_outcome_percentages
-from waffle_pi.offline_metrics import score_trace_file, score_trace_directory, verify_and_apply_offline_metrics
+from waffle_pi.offline_metrics import score_trace_file, score_trace_directory, verify_and_apply_offline_metrics, verify_trace_contract
 
 
 class PaperMetrics(unittest.TestCase):
@@ -90,6 +90,26 @@ class PaperMetrics(unittest.TestCase):
             self.assertEqual(result['episodes'][0]['checkpoint_sha256'],'checkpoint')
             self.assertEqual(result['episodes'][0]['human_ids'],['person_0'])
             self.assertEqual(result['episodes'][0]['human_time_end'],3.25)
+            verify_trace_contract(result,None,None)
+            with self.assertRaisesRegex(RuntimeError,'policy-only mode'):
+                verify_trace_contract(result,True,None)
+            base_intrude['waffle_paper_policy_only']=np.asarray(True)
+            base_intrude['waffle_tracking_contract']=np.asarray('nearest_v1')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            with self.assertRaisesRegex(ValueError,'mixed trace provenance for waffle_paper_policy_only'):
+                score_trace_directory(root)
+            base['waffle_paper_policy_only']=np.asarray(True)
+            base['waffle_tracking_contract']=np.asarray('nearest_v1')
+            np.savez_compressed(root/'clear.npz',human_positions=humans_clear,online_itr=np.asarray(0.),**base)
+            base_intrude['waffle_tracking_contract']=np.asarray('other_v1')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            with self.assertRaisesRegex(ValueError,'mixed trace provenance for waffle_tracking_contract'):
+                score_trace_directory(root)
+            base_intrude['waffle_tracking_contract']=np.asarray('nearest_v1')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            verify_trace_contract(score_trace_directory(root),True,'nearest_v1')
+            with self.assertRaisesRegex(RuntimeError,'tracking contract'):
+                verify_trace_contract(score_trace_directory(root),True,'other_v1')
             base_intrude['checkpoint_sha256']=np.asarray('other checkpoint')
             np.savez_compressed(root/'intrusion.npz',**base_intrude)
             with self.assertRaisesRegex(ValueError,'mixed trace provenance for checkpoint_sha256'):

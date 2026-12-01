@@ -213,9 +213,11 @@ def run(args):
                 result['paper_sd_intrusion_steps']=pooled['paper_intrusion_steps']
                 result['mean_paper_sd_m']=pooled['paper_sd_m']
                 result['paper_metric_definition']='ITR is the unweighted mean across episodes of each episode fraction whose robot center intrudes into any human ground-truth position from t+1 through t+5; SD is the pooled mean current-time closest-human center distance over intrusion timesteps.'
-                from .offline_metrics import score_trace_directory,verify_and_apply_offline_metrics
+                from .offline_metrics import score_trace_directory,verify_and_apply_offline_metrics,verify_trace_contract
                 trace_dir=env.venv.eval_trace_dir
                 offline=score_trace_directory(trace_dir)
+                verify_trace_contract(offline,bool(getattr(args,'waffle_paper_policy_only',False)),
+                                      getattr(args,'waffle_tracking_contract',None))
                 forecast_totals=Counter()
                 for path in sorted(trace_dir.glob('*.forecast.json')):
                     forecast_totals.update(json.loads(path.read_text()))
