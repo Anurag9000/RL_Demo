@@ -211,6 +211,11 @@ class VecPretextNormalize(VecEnvWrapper):
             reward_future = bounded_forecast_cost(collision_idx, finished,
                                                   self.config.args.waffle_forecast_penalty)
         reward_future = reward_future.reshape(self.num_envs, 1)
+        if (getattr(self.config.args,'waffle_paper_policy_only',False) and
+                getattr(self.config.args,'waffle_eval_episodes',0) and
+                torch.is_tensor(rews) and rews.numel()==self.num_envs):
+            self.last_reward_terms={'base':rews.detach().reshape(self.num_envs).clone(),
+                                    'forecast':reward_future.detach().reshape(self.num_envs).clone()}
         rews = rews + (reward_future.to(rews.device) if torch.is_tensor(rews) else reward_future.cpu().numpy())
 
         # get observation back to env

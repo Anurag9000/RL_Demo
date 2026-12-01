@@ -71,6 +71,7 @@ def run(args):
         interventions=0
         counted_transitions=0
         episode_metrics=[]
+        reward_history=[[] for _ in range(b)]
         scenario_ids=set()
         travel=torch.zeros(b,device=device)
         turns=torch.zeros_like(travel)
@@ -99,6 +100,13 @@ def run(args):
                 if args.waffle_gazebo:
                     masks=masks*(~env.venv.policy_reset).float().unsqueeze(-1)
                 active=completed<quota
+                if getattr(args,'waffle_paper_policy_only',False):
+                    terms=env.last_reward_terms
+                    base=terms['base'].detach().cpu().tolist()
+                    predicted=terms['forecast'].detach().cpu().tolist()
+                    for lane,is_active in enumerate(active.detach().cpu().tolist()):
+                        if is_active:
+                            reward_history[lane].append({'base':float(base[lane]),'forecast':float(predicted[lane])})
                 counted_transitions+=int(active.sum().item())
                 accepted=done&active
                 if tensor:
@@ -125,6 +133,16 @@ def run(args):
                             gate_fraction=float(gate_ticks[i])*config.env.time_step/float(duration[i]),
                             straight_line_spl=float(success)*shortest/max(shortest,actual,1e-8),
                             final_goal_distance_m=float(venv.last_goal_distance_after[i]))
+                        if getattr(args,'waffle_paper_policy_only',False):
+                            terms=reward_history[i]
+                            base_sum=sum(x['base'] for x in terms)
+                            forecast_sum=sum(x['forecast'] for x in terms)
+                            if len(terms)!=round(float(duration[i])/config.env.time_step) or not math.isclose(
+                                    base_sum+forecast_sum,float(total[i]),rel_tol=1e-5,abs_tol=1e-4):
+                                raise RuntimeError('Reward component trace disagrees with episode total')
+                            episode.update(reward_components=terms,base_reward_sum=base_sum,
+                                           forecast_reward_sum=forecast_sum)
+                            reward_history[i]=[]
                         if args.waffle_gazebo:
                             paper_itr=float(venv.paper_itr[i])
                             paper_sd=float(venv.paper_sd_m[i])

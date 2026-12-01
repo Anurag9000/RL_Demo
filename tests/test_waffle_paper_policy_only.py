@@ -31,8 +31,12 @@ class PaperPolicyOnlyTests(unittest.TestCase):
         wrapper.coefficients=(2. ** torch.arange(2,7)).reshape(1,1,5); wrapper.step_counter=0
         wrapper.predict=lambda trajectory, mask: (torch.zeros(2,1,5,2), torch.ones(2,1,1,dtype=torch.bool))
         obs={'robot_node':torch.zeros(2,1,7), 'spatial_edges':torch.zeros(2,1,12), 'temporal_edges':torch.zeros(2,1,2), 'visible_masks':torch.ones(2,1,dtype=torch.bool), 'detected_human_num':torch.ones(2,1)}
+        wrapper.config.args.waffle_eval_episodes=2
+        wrapper.venv=SimpleNamespace(record_forecasts=lambda *args:None)
         _, reward=wrapper.process_obs_rew(obs, np.array([False,True]), torch.tensor([[1.],[-20.]]))
         torch.testing.assert_close(reward, torch.tensor([[-9.],[-20.]]))
+        torch.testing.assert_close(wrapper.last_reward_terms['base'],torch.tensor([1.,-20.]))
+        torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([-10.,0.]))
 
     def test_gazebo_step_uses_policy_twist_and_paper_progress(self):
         import math
