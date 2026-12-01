@@ -1,7 +1,7 @@
 """Native Waffle policy contract and hardware gate approximation.
 
 Gaussian samples remain latent z in the PPO buffer. A deterministic
-environment transformation maps z to forward-only velocity and yaw rate.
+environment transformation maps z to bounded velocity and yaw rate.
 No Jacobian is needed when PPO is defined on the latent action distribution.
 """
 import json
@@ -12,11 +12,12 @@ COMMISSION_V = .10
 COMMISSION_W = .50
 
 
-def native_twist(action,limits):
+def native_twist(action,limits,*,signed=False):
     z0,z1=map(float,action)
     if not all(map(math.isfinite,(z0,z1))):
         raise ValueError("Non-finite native action")
-    return limits.max_linear*max(0.,math.tanh(z0)),limits.max_angular*math.tanh(z1)
+    v=math.tanh(z0)
+    return limits.max_linear*(v if signed else max(0.,v)),limits.max_angular*math.tanh(z1)
 
 
 def reset_head(model):
@@ -81,6 +82,7 @@ def profile_contract(args):
         result['waffle_paper_policy_only']=bool(getattr(args,'waffle_paper_policy_only',False))
         if result['waffle_paper_policy_only']:
             result['waffle_tracking_contract']=getattr(args,'waffle_tracking_contract',None)
+            result['waffle_action_contract']=getattr(args,'waffle_action_contract',None)
         result.update(waffle_gazebo=True,waffle_gazebo_model_sha=args.waffle_gazebo_model_sha,
                       waffle_gazebo_worker_sha=args.waffle_gazebo_worker_sha,
                       waffle_detector_sha=args.waffle_detector_sha,waffle_safety_sha=args.waffle_safety_sha)

@@ -85,9 +85,13 @@ def configure(config, args):
                 raise ValueError('Paper policy-only mode requires original observation architecture and GST forecasts')
             if getattr(args, 'waffle_paper_policy_only', False):
                 args.waffle_tracking_contract='nearest_v1'
+                args.waffle_action_contract='signed_tanh_v1'
             if args.waffle_obstacle_policy:
                 args.waffle_reward_contract='route_delta_v2'
             args.waffle_gazebo_worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest()
+            if (getattr(args,'waffle_paper_policy_only',False) and
+                    g.get('signed_worker_sha256')!=args.waffle_gazebo_worker_sha):
+                raise ValueError('Paper policy-only signed actions require a profile pinned to the signed-velocity worker')
             image=os.environ.get('WAFFLE_GAZEBO_PODMAN_IMAGE')
             if image:
                 from gazebo_sim.hardware import container_worker_identity

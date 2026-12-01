@@ -18,6 +18,12 @@ class NativeAction(unittest.TestCase):
             expected=native_twist(z.tolist(),lim)
             self.assertAlmostEqual(v,expected[0],places=6)
             self.assertAlmostEqual(w,expected[1],places=6)
+    def test_signed_policy_action_preserves_reverse_and_legacy_does_not(self):
+        limits=DriveLimits(max_linear=.1,max_angular=.5)
+        self.assertAlmostEqual(native_twist([-1.,.2],limits,signed=True)[0],-.1*__import__('math').tanh(1.))
+        self.assertEqual(native_twist([-1.,.2],limits)[0],0.)
+        self.assertAlmostEqual(native_twist([1.,.2],limits,signed=True)[0],.1*__import__('math').tanh(1.))
+
     def test_gate(self):
         lim=DriveLimits(max_linear=.1,max_angular=.5)
         pose=torch.zeros(2,3)

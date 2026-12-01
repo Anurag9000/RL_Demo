@@ -269,7 +269,7 @@ class Shadow(Node):
             limits=DriveLimits(max_linear=self.opts.speed,max_angular=self.opts.angular_speed,
                                max_wheel=.26/.033 if self.opts.waffle_native_action else self.opts.speed/.033)
             raw=action[0].cpu().tolist()
-            v,w=native_twist(raw,limits) if self.opts.waffle_native_action else command_twist(raw,heading,limits)
+            v,w=native_twist(raw,limits,signed=self.policy_only) if self.opts.waffle_native_action else command_twist(raw,heading,limits)
             if now+0.25<time.monotonic():
                 raise RuntimeError("Inference deadline exceeded")
             self.publish(v,w)

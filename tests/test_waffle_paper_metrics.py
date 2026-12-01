@@ -108,6 +108,17 @@ class PaperMetrics(unittest.TestCase):
             base_intrude['waffle_tracking_contract']=np.asarray('nearest_v1')
             np.savez_compressed(root/'intrusion.npz',**base_intrude)
             verify_trace_contract(score_trace_directory(root),True,'nearest_v1')
+            base_intrude['waffle_action_contract']=np.asarray('signed_tanh_v1')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            with self.assertRaisesRegex(ValueError,'mixed trace provenance for waffle_action_contract'):
+                score_trace_directory(root)
+            base['waffle_action_contract']=np.asarray('signed_tanh_v1')
+            np.savez_compressed(root/'clear.npz',human_positions=humans_clear,online_itr=np.asarray(0.),**base)
+            verify_trace_contract(score_trace_directory(root),True,'nearest_v1','signed_tanh_v1')
+            base_intrude.pop('waffle_action_contract')
+            base.pop('waffle_action_contract')
+            np.savez_compressed(root/'clear.npz',human_positions=humans_clear,online_itr=np.asarray(0.),**base)
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
             with self.assertRaisesRegex(RuntimeError,'tracking contract'):
                 verify_trace_contract(score_trace_directory(root),True,'other_v1')
             base_intrude['checkpoint_sha256']=np.asarray('other checkpoint')

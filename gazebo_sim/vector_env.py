@@ -356,7 +356,8 @@ class PerWorld:
 
     def step(self,latent,human_velocity):
         start=time.perf_counter()
-        requested=native_twist(latent,self.cfg.waffle_limits)
+        requested=native_twist(latent,self.cfg.waffle_limits,
+                               signed=getattr(self.args,'waffle_paper_policy_only',False))
         prev=np.asarray(self.state['truth'])
         before=np.linalg.norm(prev[:2]-self.goal)
         old_cost=self.static_route.next(prev[:2])[1] if self.obstacle_policy else before
@@ -644,6 +645,7 @@ class GazeboVecEnv(VecEnv):
                 split=np.asarray(self.args.waffle_scene_split),seed=np.asarray(self.args.seed,dtype=np.int64),
                 waffle_paper_policy_only=np.asarray(bool(getattr(self.args,'waffle_paper_policy_only',False)),dtype=np.bool_),
                 waffle_tracking_contract=np.asarray(getattr(self.args,'waffle_tracking_contract','')),
+                waffle_action_contract=np.asarray(getattr(self.args,'waffle_action_contract','')),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
                 detector_sha256=np.asarray(self.eval_hashes['detector_sha256']),

@@ -69,7 +69,7 @@ class Drive final: public System, public ISystemPreUpdate, public ISystemPostUpd
     for(size_t i=0;i<n;++i) humanCmd[i]={0,0};
   }
   void command(double v,double w,const std::vector<Pair>& hv,bool stop) {
-    if (!std::isfinite(v)||!std::isfinite(w)||v<0||v>.100001||std::abs(w)>.500001||hv.size()!=humanCmd.size())
+    if (!std::isfinite(v)||!std::isfinite(w)||std::abs(v)>.100001||std::abs(w)>.500001||hv.size()!=humanCmd.size())
       throw std::runtime_error("invalid simulator command");
     for(auto a:hv) if(!std::isfinite(a[0])||!std::isfinite(a[1])||std::hypot(a[0],a[1])>2.01)
       throw std::runtime_error("invalid human command");

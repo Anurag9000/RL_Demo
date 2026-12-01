@@ -59,6 +59,9 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 self.assertAlmostEqual(reward,2*(before-after),places=6)
                 self.assertAlmostEqual(world.worker.last_command[0],.1*math.tanh(1.),places=6)
                 self.assertFalse(world.worker.last_command[2])
+                _, _, _, _=world.step([-1.,0.], [[0.,0.]])
+                self.assertAlmostEqual(world.worker.last_command[0],-.1*math.tanh(1.),places=6)
+                self.assertFalse(world.worker.last_command[2])
             finally:
                 world.close()
 
@@ -99,6 +102,8 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             check_checkpoint(ckpt, True, {'waffle_paper_policy_only': True})
             with self.assertRaisesRegex(ValueError, 'waffle_tracking_contract'):
                 check_checkpoint(ckpt, True, {'waffle_tracking_contract': 'nearest_v1'})
+            with self.assertRaisesRegex(ValueError, 'waffle_action_contract'):
+                check_checkpoint(ckpt, True, {'waffle_action_contract': 'signed_tanh_v1'})
             with self.assertRaisesRegex(ValueError, 'waffle_paper_policy_only'):
                 check_checkpoint(ckpt, True, {'waffle_paper_policy_only': False})
 

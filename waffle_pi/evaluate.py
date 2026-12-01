@@ -162,6 +162,7 @@ def run(args):
         elapsed=time.perf_counter()-start
         result={'waffle_paper_policy_only':bool(getattr(args, 'waffle_paper_policy_only', False)),
                 'waffle_tracking_contract':getattr(args, 'waffle_tracking_contract', None),
+                'waffle_action_contract':getattr(args, 'waffle_action_contract', None),
                 'episodes':len(rewards),'outcomes':dict(outcomes),
                 'success_rate':outcomes['ReachGoal']/len(rewards),
                 'collision_rate':outcomes['Collision']/len(rewards),
@@ -224,7 +225,8 @@ def run(args):
                 trace_dir=env.venv.eval_trace_dir
                 offline=score_trace_directory(trace_dir)
                 verify_trace_contract(offline,bool(getattr(args,'waffle_paper_policy_only',False)),
-                                      getattr(args,'waffle_tracking_contract',None))
+                                      getattr(args,'waffle_tracking_contract',None),
+                                      getattr(args,'waffle_action_contract',None))
                 forecast_totals=Counter()
                 for path in sorted(trace_dir.glob('*.forecast.json')):
                     forecast_totals.update(json.loads(path.read_text()))
