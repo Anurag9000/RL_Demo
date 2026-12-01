@@ -634,6 +634,7 @@ class GazeboVecEnv(VecEnv):
                 episode_steps=np.asarray(world.steps,dtype=np.int32),scenario_index=np.asarray(scenario_index,dtype=np.int32),
                 scenario_id=np.asarray(scenario_id),lane=np.asarray(lane,dtype=np.int32),episode_number=np.asarray(episode_number,dtype=np.int32),
                 split=np.asarray(self.args.waffle_scene_split),seed=np.asarray(self.args.seed,dtype=np.int64),
+                waffle_paper_policy_only=np.asarray(bool(getattr(self.args,'waffle_paper_policy_only',False)),dtype=np.bool_),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
                 detector_sha256=np.asarray(self.eval_hashes['detector_sha256']),

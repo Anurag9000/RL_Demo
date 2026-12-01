@@ -158,7 +158,8 @@ def run(args):
                 total=torch.where(done,0.,total)
                 steps+=1
         elapsed=time.perf_counter()-start
-        result={'episodes':len(rewards),'outcomes':dict(outcomes),
+        result={'waffle_paper_policy_only':bool(getattr(args, 'waffle_paper_policy_only', False)),
+                'episodes':len(rewards),'outcomes':dict(outcomes),
                 'success_rate':outcomes['ReachGoal']/len(rewards),
                 'collision_rate':outcomes['Collision']/len(rewards),
                 'timeout_rate':outcomes['Timeout']/len(rewards),
