@@ -219,9 +219,9 @@ def run(args):
                 forecast_totals=Counter()
                 for path in sorted(trace_dir.glob('*.forecast.json')):
                     forecast_totals.update(json.loads(path.read_text()))
-                if args.waffle_obstacle_policy:
+                if args.waffle_obstacle_policy or getattr(args,'waffle_paper_policy_only',False):
                     if len(list(trace_dir.glob('*.forecast.json')))!=len(episode_metrics):
-                        raise RuntimeError('Missing forecast scoring for avoidance evaluation')
+                        raise RuntimeError('Missing forecast scoring for evaluation')
                     paired=forecast_totals['paired_forecasts']
                     result['forecast_quality']={**forecast_totals,
                         'match_distance_m':.5,
