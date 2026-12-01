@@ -359,6 +359,8 @@ class PerWorld:
         start=time.perf_counter()
         requested=native_twist(latent,self.cfg.waffle_limits,
                                signed=getattr(self.args,'waffle_paper_policy_only',False))
+        from waffle_pi.command_transport import transport_twist
+        transported=transport_twist(requested,getattr(self.args,'waffle_transport_contract','raw_v1'))
         capture_policy=bool(getattr(self.args,'waffle_paper_policy_only',False) and self.args.waffle_eval_episodes)
         if capture_policy:
             self.policy_latents.append(np.asarray(latent,dtype=np.float64).copy())
@@ -376,7 +378,7 @@ class PerWorld:
             if collision:
                 cmd,blocked=(0.,0.),True
             else:
-                cmd,blocked=self.guard(requested)
+                cmd,blocked=self.guard(transported)
                 intervened|=blocked
             # Human static obstacle rejection supplements contact physics.
             # This does not implement a general obstacle ORCA planner.
@@ -666,6 +668,7 @@ class GazeboVecEnv(VecEnv):
                 waffle_paper_policy_only=np.asarray(bool(getattr(self.args,'waffle_paper_policy_only',False)),dtype=np.bool_),
                 waffle_tracking_contract=np.asarray(getattr(self.args,'waffle_tracking_contract','')),
                 waffle_action_contract=np.asarray(getattr(self.args,'waffle_action_contract','')),
+                waffle_transport_contract=np.asarray(getattr(self.args,'waffle_transport_contract','')),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
                 detector_sha256=np.asarray(self.eval_hashes['detector_sha256']),

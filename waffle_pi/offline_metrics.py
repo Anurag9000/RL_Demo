@@ -22,7 +22,7 @@ def publish_json(path, result):
             temporary.unlink()
 
 
-def score_policy_actions(data, episode_steps, action_contract):
+def score_policy_actions(data, episode_steps, action_contract, transport_contract=None):
     required={'policy_latents','command_samples','command_reasons','command_columns',
               'substeps_per_policy_step','action_limits','first_failure_valid','first_failure_time'}
     if set(data)!=required:
@@ -47,7 +47,13 @@ def score_policy_actions(data, episode_steps, action_contract):
     policy=reasons=='policy_only'; collision=reasons=='collision'
     if not np.all(policy|collision):
         raise ValueError('unexpected policy command reason')
-    if (not np.allclose(commands[policy,1:3],commands[policy,3:5],rtol=0.,atol=1e-8)
+    if transport_contract in (None,'raw_v1'):
+        expected_sent=commands[:,1:3]
+    elif transport_contract=='robotis_ros2_centistep_v1':
+        expected_sent=np.trunc(commands[:,1:3]*100.)/100.
+    else:
+        raise ValueError('unsupported transport trace contract')
+    if (not np.allclose(expected_sent[policy],commands[policy,3:5],rtol=0.,atol=1e-8)
             or np.any(commands[policy,7]!=0)):
         raise ValueError('policy command changed before collision')
     if np.any(collision):
@@ -75,7 +81,7 @@ def score_trace_file(path):
         future_steps=int(trace['future_steps'])
         episode_steps=int(trace['episode_steps'])
         policy_dt=float(trace['policy_dt'])
-        metadata={k:trace[k].item() for k in ('scenario_id','scenario_index','split','seed','lane','episode_number','profile_sha256','checkpoint_sha256','detector_sha256','model_sdf_sha256','worker_sha256','waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract') if k in trace}
+        metadata={k:trace[k].item() for k in ('scenario_id','scenario_index','split','seed','lane','episode_number','profile_sha256','checkpoint_sha256','detector_sha256','model_sdf_sha256','worker_sha256','waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract') if k in trace}
         online_itr=float(trace['online_itr']) if 'online_itr' in trace else None
         online_sd_valid=bool(trace['online_sd_valid']) if 'online_sd_valid' in trace else None
         online_sd=float(trace['online_sd_m']) if online_sd_valid else None
@@ -83,8 +89,11 @@ def score_trace_file(path):
     mode=metadata.get('waffle_paper_policy_only')
     tracking=metadata.get('waffle_tracking_contract') or None
     action=metadata.get('waffle_action_contract') or None
+    transport=metadata.get('waffle_transport_contract') or None
     if mode is not None and type(mode) is not bool:
         raise ValueError(f'{path}: invalid policy-only mode')
+    if transport is not None and not isinstance(transport,str):
+        raise ValueError(f'{path}: invalid transport contract')
     if action is not None and not isinstance(action,str):
         raise ValueError(f'{path}: invalid action contract')
     if tracking is not None and not isinstance(tracking,str):
@@ -123,7 +132,7 @@ def score_trace_file(path):
             current_separation=np.sqrt(np.sum((humans[decision]-robot_xy)**2,axis=-1))
             social_distance_sum+=float(np.min(current_separation))
             event_count+=1
-    action_check=score_policy_actions(action_data,episode_steps,action) if action_data else None
+    action_check=score_policy_actions(action_data,episode_steps,action,transport) if action_data else None
     result=dict(path=str(path),scenario_id=str(metadata.get('scenario_id','')),
         scenario_index=int(metadata.get('scenario_index',-1)),split=str(metadata.get('split','')),
         seed=int(metadata.get('seed',-1)),
@@ -132,7 +141,7 @@ def score_trace_file(path):
         detector_sha256=str(metadata.get('detector_sha256','')),
         model_sdf_sha256=str(metadata.get('model_sdf_sha256','')),
         worker_sha256=str(metadata.get('worker_sha256','')),waffle_paper_policy_only=mode,
-        waffle_tracking_contract=tracking,waffle_action_contract=action,episode_steps=episode_steps,
+        waffle_tracking_contract=tracking,waffle_action_contract=action,waffle_transport_contract=transport,episode_steps=episode_steps,
         human_ids=human_ids.tolist(),robot_time_start=float(robot_times[0]),
         robot_time_end=float(robot_times[-1]),human_time_end=float(human_times[-1]),
         intrusion_steps=event_count,itr=event_count/episode_steps,
@@ -153,7 +162,7 @@ def score_trace_directory(directory):
     episodes=[score_trace_file(p) for p in files]
     for key in ('split','seed','profile_sha256','checkpoint_sha256',
                 'detector_sha256','model_sdf_sha256','worker_sha256',
-                'waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract'):
+                'waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract'):
         if len({episode[key] for episode in episodes})!=1:
             raise ValueError(f'mixed trace provenance for {key} in {directory}')
     events=sum(x['intrusion_steps'] for x in episodes)
@@ -165,7 +174,7 @@ def score_trace_directory(directory):
         all_online_parity=all(x.get('online_parity',False) for x in episodes))
 
 
-def verify_trace_contract(offline, policy_only, tracking_contract, action_contract=None):
+def verify_trace_contract(offline, policy_only, tracking_contract, action_contract=None, transport_contract=None):
     for episode in offline['episodes']:
         if episode['waffle_paper_policy_only'] is not policy_only:
             raise RuntimeError('Saved trace policy-only mode differs from evaluation')
@@ -173,6 +182,8 @@ def verify_trace_contract(offline, policy_only, tracking_contract, action_contra
             raise RuntimeError('Saved trace tracking contract differs from evaluation')
         if episode['waffle_action_contract'] != action_contract:
             raise RuntimeError('Saved trace action contract differs from evaluation')
+        if episode['waffle_transport_contract'] != transport_contract:
+            raise RuntimeError('Saved trace transport contract differs from evaluation')
 
 
 def verify_and_apply_offline_metrics(episode_metrics, offline, online_aggregate, atol=1e-6):

@@ -103,6 +103,9 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'waffle_paper_policy_only'):
                 check_checkpoint(ckpt, True, {'waffle_paper_policy_only': True})
             manifest.write_text(json.dumps({'waffle_native_action': True, 'waffle_paper_policy_only': True}))
+            check_checkpoint(ckpt,True,{'waffle_transport_contract':'raw_v1'})
+            with self.assertRaisesRegex(ValueError,'waffle_transport_contract'):
+                check_checkpoint(ckpt,True,{'waffle_transport_contract':'robotis_ros2_centistep_v1'})
             check_checkpoint(ckpt, True, {'waffle_paper_policy_only': True})
             with self.assertRaisesRegex(ValueError, 'waffle_tracking_contract'):
                 check_checkpoint(ckpt, True, {'waffle_tracking_contract': 'nearest_v1'})

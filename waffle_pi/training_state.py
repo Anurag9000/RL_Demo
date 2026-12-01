@@ -95,7 +95,8 @@ def load(path,model,agent,args,device):
     for key,value in profile_contract(args).items():
         if key=='waffle_humans' and args.curriculum_transition:
             continue
-        old_value=old.get(key, False) if key=='waffle_paper_policy_only' else old.get(key)
+        old_value=(old.get(key,False) if key=='waffle_paper_policy_only' else
+                   old.get(key,'raw_v1') if key=='waffle_transport_contract' else old.get(key))
         if old_value!=value:
             raise ValueError('Continuation profile mismatch: '+key)
     if old.get('waffle_detector_sha')!=args.waffle_detector_sha and not args.curriculum_transition:

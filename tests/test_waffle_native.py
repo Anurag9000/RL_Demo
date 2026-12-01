@@ -32,6 +32,13 @@ class NativeAction(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_signed_worker({'worker_sha256':'signed'},'signed')
 
+    def test_robotis_transport_truncates_both_signed_commands(self):
+        from waffle_pi.command_transport import transport_twist
+        self.assertEqual(transport_twist((-.019,.029),'robotis_ros2_centistep_v1'),(-.01,.02))
+        self.assertEqual(transport_twist((-.009,.009),'robotis_ros2_centistep_v1'),(0.,0.))
+        self.assertEqual(transport_twist((-.019,.029),'raw_v1'),(-.019,.029))
+        with self.assertRaises(ValueError): transport_twist((0.,0.),'unknown')
+
     def test_gate(self):
         lim=DriveLimits(max_linear=.1,max_angular=.5)
         pose=torch.zeros(2,3)

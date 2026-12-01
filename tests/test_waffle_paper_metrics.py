@@ -20,6 +20,11 @@ class PaperMetrics(unittest.TestCase):
         result=score_policy_actions(data,1,'signed_tanh_v1')
         self.assertEqual(result['policy_substeps'],1)
         self.assertEqual(result['post_collision_stop_substeps'],1)
+        quantized=dict(data,command_samples=data['command_samples'].copy())
+        quantized['command_samples'][0,3:5]=np.trunc(quantized['command_samples'][0,1:3]*100.)/100.
+        self.assertTrue(score_policy_actions(quantized,1,'signed_tanh_v1','robotis_ros2_centistep_v1')['verified'])
+        with self.assertRaisesRegex(ValueError,'changed before collision'):
+            score_policy_actions(quantized,1,'signed_tanh_v1','raw_v1')
         bad=dict(data,command_samples=data['command_samples'].copy())
         bad['command_samples'][0,3]=0.
         with self.assertRaisesRegex(ValueError,'changed before collision'):

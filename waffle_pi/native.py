@@ -53,7 +53,8 @@ def check_checkpoint(path,native,expected=None):
         raise ValueError("Checkpoint action contract differs from requested mode")
     if native and expected:
         for key,value in expected.items():
-            recorded_value=data.get(key,False) if key in ('gst_adjacent_mask', 'waffle_paper_policy_only') else data.get(key)
+            recorded_value=(data.get(key,False) if key in ('gst_adjacent_mask', 'waffle_paper_policy_only')
+                            else data.get(key,'raw_v1') if key=='waffle_transport_contract' else data.get(key))
             if recorded_value!=value:
                 raise ValueError("Checkpoint profile mismatch: "+key)
     return data
@@ -83,6 +84,7 @@ def profile_contract(args):
         if result['waffle_paper_policy_only']:
             result['waffle_tracking_contract']=getattr(args,'waffle_tracking_contract',None)
             result['waffle_action_contract']=getattr(args,'waffle_action_contract',None)
+            result['waffle_transport_contract']=getattr(args,'waffle_transport_contract','raw_v1')
         result.update(waffle_gazebo=True,waffle_gazebo_model_sha=args.waffle_gazebo_model_sha,
                       waffle_gazebo_worker_sha=args.waffle_gazebo_worker_sha,
                       waffle_detector_sha=args.waffle_detector_sha,waffle_safety_sha=args.waffle_safety_sha)
