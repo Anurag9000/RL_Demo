@@ -227,6 +227,10 @@ def run(args):
                 verify_trace_contract(offline,bool(getattr(args,'waffle_paper_policy_only',False)),
                                       getattr(args,'waffle_tracking_contract',None),
                                       getattr(args,'waffle_action_contract',None))
+                if getattr(args,'waffle_paper_policy_only',False):
+                    if any(not e['policy_action_trace'] or not e['policy_action_trace']['verified'] for e in offline['episodes']):
+                        raise RuntimeError('Missing verified policy action trace')
+                    result['policy_action_trace_verified']=True
                 forecast_totals=Counter()
                 for path in sorted(trace_dir.glob('*.forecast.json')):
                     forecast_totals.update(json.loads(path.read_text()))

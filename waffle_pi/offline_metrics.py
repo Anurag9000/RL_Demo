@@ -22,6 +22,45 @@ def publish_json(path, result):
             temporary.unlink()
 
 
+def score_policy_actions(data, episode_steps, action_contract):
+    required={'policy_latents','command_samples','command_reasons','command_columns',
+              'substeps_per_policy_step','action_limits','first_failure_valid','first_failure_time'}
+    if set(data)!=required:
+        raise ValueError('incomplete policy action trace')
+    latent=np.asarray(data['policy_latents'],dtype=np.float64)
+    commands=np.asarray(data['command_samples'],dtype=np.float64)
+    reasons=np.asarray(data['command_reasons']).astype(str)
+    substeps=int(data['substeps_per_policy_step'])
+    limits=np.asarray(data['action_limits'],dtype=np.float64)
+    columns=['time','requested_v','requested_w','sent_v','sent_w','measured_v','measured_w','blocked']
+    if (substeps<1 or latent.shape!=(episode_steps,2) or commands.shape!=(episode_steps*substeps,8)
+            or reasons.shape!=(len(commands),) or data['command_columns'].tolist()!=columns
+            or limits.shape!=(2,) or not np.isfinite(limits).all() or (limits<=0).any()
+            or not np.isfinite(latent).all() or not np.isfinite(commands).all()
+            or np.any(np.diff(commands[:,0])<=0)):
+        raise ValueError('invalid policy action trace')
+    if action_contract!='signed_tanh_v1':
+        raise ValueError('unsupported action trace contract')
+    requested=np.repeat(np.tanh(latent)*limits,substeps,axis=0)
+    if not np.allclose(commands[:,1:3],requested,rtol=1e-6,atol=1e-8):
+        raise ValueError('policy action mapping disagrees with recorded commands')
+    policy=reasons=='policy_only'; collision=reasons=='collision'
+    if not np.all(policy|collision):
+        raise ValueError('unexpected policy command reason')
+    if (not np.allclose(commands[policy,1:3],commands[policy,3:5],rtol=0.,atol=1e-8)
+            or np.any(commands[policy,7]!=0)):
+        raise ValueError('policy command changed before collision')
+    if np.any(collision):
+        failure_valid=bool(data['first_failure_valid'])
+        failure_time=float(data['first_failure_time'])
+        if (not failure_valid or not np.isfinite(failure_time)
+                or np.any(commands[collision,0]<=failure_time)
+                or np.any(commands[collision,3:5]!=0) or np.any(commands[collision,7]!=1)):
+            raise ValueError('invalid post-collision stop record')
+    return {'decision_steps':episode_steps,'policy_substeps':int(policy.sum()),
+            'post_collision_stop_substeps':int(collision.sum()),'verified':True}
+
+
 def score_trace_file(path):
     """Recompute paper ITR/SD without calling the online metric implementation."""
     path=Path(path)
@@ -40,6 +79,7 @@ def score_trace_file(path):
         online_itr=float(trace['online_itr']) if 'online_itr' in trace else None
         online_sd_valid=bool(trace['online_sd_valid']) if 'online_sd_valid' in trace else None
         online_sd=float(trace['online_sd_m']) if online_sd_valid else None
+        action_data={k:np.asarray(trace[k]) for k in ('policy_latents','command_samples','command_reasons','command_columns','substeps_per_policy_step','action_limits','first_failure_valid','first_failure_time') if k in trace}
     mode=metadata.get('waffle_paper_policy_only')
     tracking=metadata.get('waffle_tracking_contract') or None
     action=metadata.get('waffle_action_contract') or None
@@ -83,6 +123,7 @@ def score_trace_file(path):
             current_separation=np.sqrt(np.sum((humans[decision]-robot_xy)**2,axis=-1))
             social_distance_sum+=float(np.min(current_separation))
             event_count+=1
+    action_check=score_policy_actions(action_data,episode_steps,action) if action_data else None
     result=dict(path=str(path),scenario_id=str(metadata.get('scenario_id','')),
         scenario_index=int(metadata.get('scenario_index',-1)),split=str(metadata.get('split','')),
         seed=int(metadata.get('seed',-1)),
@@ -97,7 +138,7 @@ def score_trace_file(path):
         intrusion_steps=event_count,itr=event_count/episode_steps,
         sd_sum_m=social_distance_sum,sd_count=event_count,
         sd_m=social_distance_sum/event_count if event_count else None,
-        online_itr=online_itr,online_sd_m=online_sd)
+        online_itr=online_itr,online_sd_m=online_sd,policy_action_trace=action_check)
     if online_itr is not None:
         result['online_parity']=(abs(result['itr']-online_itr)<=1e-12 and
             ((online_sd is None and result['sd_m'] is None) or

@@ -7,6 +7,27 @@ from waffle_pi.offline_metrics import score_trace_file, score_trace_directory, v
 
 
 class PaperMetrics(unittest.TestCase):
+    def test_policy_action_trace_checks_mapping_and_post_collision_stop(self):
+        from waffle_pi.offline_metrics import score_policy_actions
+        z=np.asarray([[.2,-.3]])
+        v,w=(np.tanh(z)*[.1,.5])[0]
+        data=dict(policy_latents=z,command_samples=np.asarray([[.25,v,w,v,w,.01,.02,0.],
+            [.35,v,w,0.,0.,0.,0.,1.]]),command_reasons=np.asarray(['policy_only','collision']),
+            command_columns=np.asarray(['time','requested_v','requested_w','sent_v','sent_w',
+                                        'measured_v','measured_w','blocked']),
+            substeps_per_policy_step=np.asarray(2),action_limits=np.asarray([.1,.5]),
+            first_failure_valid=np.asarray(True),first_failure_time=np.asarray(.3))
+        result=score_policy_actions(data,1,'signed_tanh_v1')
+        self.assertEqual(result['policy_substeps'],1)
+        self.assertEqual(result['post_collision_stop_substeps'],1)
+        bad=dict(data,command_samples=data['command_samples'].copy())
+        bad['command_samples'][0,3]=0.
+        with self.assertRaisesRegex(ValueError,'changed before collision'):
+            score_policy_actions(bad,1,'signed_tanh_v1')
+        bad=dict(data,first_failure_time=np.asarray(.4))
+        with self.assertRaisesRegex(ValueError,'post-collision stop'):
+            score_policy_actions(bad,1,'signed_tanh_v1')
+
     def test_json_publish_does_not_overwrite_or_expose_partial_output(self):
         from waffle_pi.offline_metrics import publish_json
         with tempfile.TemporaryDirectory() as root:

@@ -97,6 +97,7 @@ class PerWorld:
         self.last_sim_time=-math.inf
         self.scan=None
         self.commands=[]
+        self.policy_latents=[]
         self.forecasts=[]
         self.episode_terms={}
         self.detection_overflows=0
@@ -358,6 +359,9 @@ class PerWorld:
         start=time.perf_counter()
         requested=native_twist(latent,self.cfg.waffle_limits,
                                signed=getattr(self.args,'waffle_paper_policy_only',False))
+        capture_policy=bool(getattr(self.args,'waffle_paper_policy_only',False) and self.args.waffle_eval_episodes)
+        if capture_policy:
+            self.policy_latents.append(np.asarray(latent,dtype=np.float64).copy())
         prev=np.asarray(self.state['truth'])
         before=np.linalg.norm(prev[:2]-self.goal)
         old_cost=self.static_route.next(prev[:2])[1] if self.obstacle_policy else before
@@ -385,7 +389,7 @@ class PerWorld:
             # A partial intervention may authorize a turn. The worker's stop
             # bit flushes the motor delay queue and must not erase that turn.
             state=self.worker.step(self.physics_iterations,*cmd,hv,blocked and cmd==(0.,0.))
-            if self.obstacle_policy:
+            if self.obstacle_policy or capture_policy:
                 reason='collision' if collision else self.gate_reason
                 self.commands.append((state['time'],*requested,*cmd,*state['twist'],
                                       blocked,reason))
@@ -633,6 +637,22 @@ class GazeboVecEnv(VecEnv):
         tmp=path.with_name(path.name+'.tmp')
         sd_value=metrics['paper_sd_m']
         sd_valid=sd_value is not None and np.isfinite(sd_value)
+        command_trace={}
+        if getattr(self.args,'waffle_paper_policy_only',False):
+            latents=np.asarray(world.policy_latents,dtype=np.float64)
+            commands=np.asarray([row[:-1] for row in world.commands],dtype=np.float64).reshape(-1,8)
+            reasons=np.asarray([row[-1] for row in world.commands],dtype=str)
+            if (latents.shape!=(world.steps,2) or len(commands)!=world.steps*world.substeps
+                    or not np.isfinite(latents).all() or not np.isfinite(commands).all()):
+                raise RuntimeError('policy-only action trace is incomplete or invalid')
+            failure=world.first_failure
+            command_trace=dict(policy_latents=latents,command_samples=commands,command_reasons=reasons,
+                command_columns=np.asarray(['time','requested_v','requested_w','sent_v','sent_w',
+                                            'measured_v','measured_w','blocked']),
+                substeps_per_policy_step=np.asarray(world.substeps,dtype=np.int32),
+                action_limits=np.asarray([self.cfg.waffle_limits.max_linear,self.cfg.waffle_limits.max_angular],dtype=np.float64),
+                first_failure_valid=np.asarray(failure is not None,dtype=np.bool_),
+                first_failure_time=np.asarray(failure['time'] if failure is not None else 0.,dtype=np.float64))
         with tmp.open('wb') as stream:
             np.savez_compressed(stream,
                 robot_positions=robot,human_positions=humans,human_radii=np.asarray(world.radius,dtype=np.float32),
@@ -654,7 +674,7 @@ class GazeboVecEnv(VecEnv):
                 outcome=np.asarray(metrics['outcome'],dtype=np.int32),
                 online_itr=np.asarray(metrics['paper_itr'],dtype=np.float64),
                 online_sd_valid=np.asarray(sd_valid,dtype=np.bool_),
-                online_sd_m=np.asarray(float(sd_value) if sd_valid else 0.,dtype=np.float64))
+                online_sd_m=np.asarray(float(sd_value) if sd_valid else 0.,dtype=np.float64),**command_trace)
         os.replace(tmp,path)
         if world.obstacle_policy or getattr(self.args,'waffle_paper_policy_only',False):
             from waffle_pi.forecast_metrics import score_forecasts
