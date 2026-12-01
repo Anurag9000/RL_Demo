@@ -24,6 +24,14 @@ class NativeAction(unittest.TestCase):
         self.assertEqual(native_twist([-1.,.2],limits)[0],0.)
         self.assertAlmostEqual(native_twist([1.,.2],limits,signed=True)[0],.1*__import__('math').tanh(1.))
 
+    def test_signed_worker_profile_rejects_inconsistent_hashes(self):
+        from waffle_pi.profile import verify_signed_worker
+        verify_signed_worker({'worker_sha256':'signed','signed_worker_sha256':'signed'},'signed')
+        with self.assertRaises(ValueError):
+            verify_signed_worker({'worker_sha256':'old','signed_worker_sha256':'signed'},'signed')
+        with self.assertRaises(ValueError):
+            verify_signed_worker({'worker_sha256':'signed'},'signed')
+
     def test_gate(self):
         lim=DriveLimits(max_linear=.1,max_angular=.5)
         pose=torch.zeros(2,3)

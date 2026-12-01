@@ -4,6 +4,12 @@ import json
 import math
 
 
+def verify_signed_worker(gazebo, worker_sha):
+    if (gazebo.get('signed_worker_sha256') != worker_sha or
+            gazebo.get('worker_sha256') != worker_sha):
+        raise ValueError('Policy-only profile must pin both worker hashes to the signed-velocity worker')
+
+
 def configure(config, args):
     if args.env_name != 'CrowdSimPredRealGST-v0' or not args.sort_humans:
         raise ValueError("Waffle profile requires GST and sorted observations")
@@ -89,9 +95,8 @@ def configure(config, args):
             if args.waffle_obstacle_policy:
                 args.waffle_reward_contract='route_delta_v2'
             args.waffle_gazebo_worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest()
-            if (getattr(args,'waffle_paper_policy_only',False) and
-                    g.get('signed_worker_sha256')!=args.waffle_gazebo_worker_sha):
-                raise ValueError('Paper policy-only signed actions require a profile pinned to the signed-velocity worker')
+            if getattr(args,'waffle_paper_policy_only',False):
+                verify_signed_worker(g,args.waffle_gazebo_worker_sha)
             image=os.environ.get('WAFFLE_GAZEBO_PODMAN_IMAGE')
             if image:
                 from gazebo_sim.hardware import container_worker_identity
