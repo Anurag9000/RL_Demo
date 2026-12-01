@@ -645,7 +645,7 @@ class GazeboVecEnv(VecEnv):
                 online_sd_valid=np.asarray(sd_valid,dtype=np.bool_),
                 online_sd_m=np.asarray(float(sd_value) if sd_valid else 0.,dtype=np.float64))
         os.replace(tmp,path)
-        if world.obstacle_policy:
+        if world.obstacle_policy or getattr(self.args,'waffle_paper_policy_only',False):
             from waffle_pi.forecast_metrics import score_forecasts
             scores=score_forecasts(world.forecasts,humans)
             path.with_suffix('.forecast.json').write_text(json.dumps(scores,allow_nan=False)+'\n')

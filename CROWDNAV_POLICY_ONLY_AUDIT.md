@@ -28,3 +28,5 @@ A unique one-worker CPU run, `experiments/policy_only_audit_smoke_20261201a`, lo
 
 ## Fresh-process evaluation smoke and artifact provenance
 A fresh process reloaded the smoke checkpoint and completed one validation case at `evaluations/policy_only_audit_reload_20261201a.json`, with an independent truth trace. Collision occurred after five policy steps (1.25 simulated seconds, 0.04279 m); worker contact and tilt were false, and trace-derived paper metrics agreed with online metrics. This narrow smoke establishes neither performance nor hardware behavior. The evaluator and trace now explicitly record policy-only mode: zero interventions alone does not establish the gate was disabled. Older artifacts require their run arguments for provenance.
+
+Forecast-quality traces were previously recorded only when the optional obstacle scan input existed. Policy-only Gazebo evaluations now also record GST forecasts for independent scoring; this instrumentation does not add obstacle inputs or alter policy actions. Forecast accuracy still requires a completed evaluation and must not be inferred from the smoke.

@@ -163,10 +163,11 @@ class VecPretextNormalize(VecEnvWrapper):
                 raise ValueError('Detector history does not match GST checkpoint')
         out_traj, out_mask = self.predict(in_traj,in_mask)
         out_mask = out_mask.bool()
+        if (getattr(self.config.args, 'waffle_eval_episodes', 0) and
+                ('obstacle_scan' in O or getattr(self.config.args, 'waffle_paper_policy_only', False))):
+            self.venv.record_forecasts(human_pos, O['visible_masks'], in_traj, in_mask, out_traj, out_mask)
         if 'obstacle_scan' in O:
             mode = getattr(self.config.args, 'waffle_forecast_mode','gst')
-            if getattr(self.config.args,'waffle_eval_episodes',0):
-                self.venv.record_forecasts(human_pos, O['visible_masks'], in_traj, in_mask, out_traj, out_mask)
             if mode == 'persistence':
                 out_mask = torch.zeros_like(out_mask)
             elif mode == 'constant_velocity':
