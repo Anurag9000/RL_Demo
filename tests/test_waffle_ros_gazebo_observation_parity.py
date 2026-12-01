@@ -32,7 +32,23 @@ class Actor:
         return None,torch.zeros((1,2)),None,hidden
 
 class RosGazeboParity(unittest.TestCase):
-    def test_same_tracks_and_forecasts_produce_same_policy_inputs(self):
+    def test_same_tracks_with_synthetic_forecasts(self):
+        self.compare_observations(Predictor())
+
+    def test_same_tracks_with_released_gst_checkpoint(self):
+        from pathlib import Path
+        from crowd_nav.configs.config import Config
+        from waffle_pi.checkpoints import load_gst_args
+        from gst_updated.scripts.wrapper.crowd_nav_interface_parallel import CrowdNavPredInterfaceMultiEnv
+        path=Path(Config.pred.model_dir)
+        if not (path/'checkpoint'/'args.pickle').is_file():
+            self.skipTest('Released GST checkpoint is not installed')
+        args=load_gst_args(path/'checkpoint'/'args.pickle')
+        if not (path/'checkpoint'/f'epoch_{args.num_epochs}.pt').is_file():
+            self.skipTest('Released GST weights are not installed')
+        self.compare_observations(CrowdNavPredInterfaceMultiEnv(str(path),torch.device('cpu'),args,1,adjacent_mask=True))
+
+    def compare_observations(self,predictor):
         E=type('E',(),{})
         mods={'rclpy':module('rclpy'),'rclpy.node':module('rclpy.node',Node=E),
               'rclpy.time':module('rclpy.time',Time=E),'rclpy.duration':module('rclpy.duration',Duration=E),
@@ -45,7 +61,7 @@ class RosGazeboParity(unittest.TestCase):
         with patch.dict(sys.modules,mods):
             sys.modules.pop('waffle_pi.ros2_policy',None)
             ros=importlib.import_module('waffle_pi.ros2_policy')
-            predictor=Predictor();actor=Actor();n=2;device=torch.device('cpu')
+            actor=Actor();n=2;device=torch.device('cpu')
             cfg=types.SimpleNamespace(waffle_pi=True,args=types.SimpleNamespace(waffle_paper_policy_only=True),
                 sim=types.SimpleNamespace(predict_steps=5),robot=types.SimpleNamespace(radius=.25,v_pref=.1,sensor_range=3.),
                 humans=types.SimpleNamespace(radius=.3),reward=types.SimpleNamespace(collision_penalty=-20.))
