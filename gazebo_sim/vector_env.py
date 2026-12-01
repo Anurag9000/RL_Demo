@@ -246,6 +246,9 @@ class PerWorld:
         return tuple(self.laser[k] for k in ('offset_x','offset_y','yaw'))
 
     def guard(self,requested):
+        if getattr(getattr(self, 'args', None), 'waffle_paper_policy_only', False):
+            self.gate_reason='policy_only'
+            return requested, False
         raw,f=self.scan
         # A positive infinity from this Gazebo worker is a cast ray with no
         # hit within range. NaNs remain missing and negative infinity remains
@@ -416,11 +419,17 @@ class PerWorld:
             paper=self._paper_social_metrics()
             if paper['paper_sd_m'] is None:
                 paper['paper_sd_m']=float('nan')
-        reward=3*(before-dist)
-        if clearance<self.cfg.reward.discomfort_dist:
+        paper_only=getattr(self.args, 'waffle_paper_policy_only', False)
+        if paper_only:
+            from waffle_pi.paper_objective import progress_reward
+            reward=progress_reward(before,dist)
+        else:
+            reward=3*(before-dist)
+        if not paper_only and clearance<self.cfg.reward.discomfort_dist:
             reward=(clearance-self.cfg.reward.discomfort_dist)*self.cfg.reward.discomfort_penalty_factor*self.cfg.env.time_step
-        reward-=4.5*turn**2
-        if self.profile.get('reward'):
+        if not paper_only:
+            reward-=4.5*turn**2
+        if not paper_only and self.profile.get('reward'):
             reward=float(navigation_reward(*[torch.tensor(x) for x in (before,dist,clearance,wall,turn,intervened)],
                                      self.cfg.env.time_step,self.profile['reward']))
         if self.obstacle_policy:

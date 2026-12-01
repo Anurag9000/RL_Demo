@@ -200,7 +200,10 @@ class VecPretextNormalize(VecEnvWrapper):
         # seems that rews is on cpu
         if getattr(self.config, 'waffle_pi', False):
             reward_future = reward_future.masked_fill(finished, 0.)
-        if 'obstacle_scan' in O:
+        if getattr(self.config.args, 'waffle_paper_policy_only', False):
+            from waffle_pi.paper_objective import forecast_reward
+            reward_future = forecast_reward(collision_idx, finished, self.config.reward.collision_penalty)
+        elif 'obstacle_scan' in O:
             # Weight the nearest valid forecast as in the paper, with a small
             # per-step cap so repeated uncertain predictions cannot dominate
             # the terminal success reward over the 90-second horizon.
