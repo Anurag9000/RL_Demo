@@ -163,6 +163,7 @@ def run(args):
         result={'waffle_paper_policy_only':bool(getattr(args, 'waffle_paper_policy_only', False)),
                 'waffle_tracking_contract':getattr(args, 'waffle_tracking_contract', None),
                 'waffle_action_contract':getattr(args, 'waffle_action_contract', None),
+                'waffle_attention_contract':getattr(args, 'waffle_attention_contract', None),
                 'waffle_transport_contract':getattr(args, 'waffle_transport_contract', None),
                 'episodes':len(rewards),'outcomes':dict(outcomes),
                 'success_rate':outcomes['ReachGoal']/len(rewards),
@@ -228,7 +229,8 @@ def run(args):
                 verify_trace_contract(offline,bool(getattr(args,'waffle_paper_policy_only',False)),
                                       getattr(args,'waffle_tracking_contract',None),
                                       getattr(args,'waffle_action_contract',None),
-                                      getattr(args,'waffle_transport_contract',None))
+                                      getattr(args,'waffle_transport_contract',None),
+                                      getattr(args,'waffle_attention_contract',None))
                 if getattr(args,'waffle_paper_policy_only',False):
                     if any(not e['policy_action_trace'] or not e['policy_action_trace']['verified'] for e in offline['episodes']):
                         raise RuntimeError('Missing verified policy action trace')

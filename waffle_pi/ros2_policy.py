@@ -67,6 +67,7 @@ class Shadow(Node):
             if opts.waffle_native_action else None)
         validate_policy_checkpoint(manifest,opts.waffle_native_action,opts.policy_only_cmd_vel)
         self.policy_only=bool(manifest.get('waffle_paper_policy_only',False))
+        policy_args.waffle_paper_policy_only=self.policy_only
         self.obstacle_policy=bool(manifest.get('waffle_obstacle_policy',False))
         self.forecast_mode=manifest.get('waffle_forecast_mode','gst')
         if self.obstacle_policy and not manifest.get('waffle_fidelity_sha'):

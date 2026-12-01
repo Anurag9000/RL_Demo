@@ -111,6 +111,8 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 check_checkpoint(ckpt, True, {'waffle_tracking_contract': 'nearest_v1'})
             with self.assertRaisesRegex(ValueError, 'waffle_action_contract'):
                 check_checkpoint(ckpt, True, {'waffle_action_contract': 'signed_tanh_v1'})
+            with self.assertRaisesRegex(ValueError, 'waffle_attention_contract'):
+                check_checkpoint(ckpt, True, {'waffle_attention_contract': 'no_visible_zero_v1'})
             with self.assertRaisesRegex(ValueError, 'waffle_paper_policy_only'):
                 check_checkpoint(ckpt, True, {'waffle_paper_policy_only': False})
 

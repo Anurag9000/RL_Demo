@@ -405,7 +405,9 @@ class selfAttn_merge_SRNN(nn.Module):
         else:
             weights = visible[..., None]
             hidden_attn_weighted = (output_spatial * weights).sum(dim=2, keepdim=True) / weights.sum(dim=2, keepdim=True).clamp_min(1)
-        if self.obstacle_linear is not None:
+        if self.obstacle_linear is not None or getattr(self.args,'waffle_paper_policy_only',False):
+            # Keep the numerical dummy slot for all-masked attention, but do
+            # not feed a fictitious human into the recurrent policy.
             hidden_attn_weighted = hidden_attn_weighted * visible.any(dim=-1, keepdim=True)[..., None]
 
 

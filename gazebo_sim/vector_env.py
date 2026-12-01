@@ -668,6 +668,7 @@ class GazeboVecEnv(VecEnv):
                 waffle_paper_policy_only=np.asarray(bool(getattr(self.args,'waffle_paper_policy_only',False)),dtype=np.bool_),
                 waffle_tracking_contract=np.asarray(getattr(self.args,'waffle_tracking_contract','')),
                 waffle_action_contract=np.asarray(getattr(self.args,'waffle_action_contract','')),
+                waffle_attention_contract=np.asarray(getattr(self.args,'waffle_attention_contract','')),
                 waffle_transport_contract=np.asarray(getattr(self.args,'waffle_transport_contract','')),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
