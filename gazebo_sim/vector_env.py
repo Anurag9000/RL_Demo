@@ -100,6 +100,7 @@ class PerWorld:
         self.forecasts=[]
         self.episode_terms={}
         self.detection_overflows=0
+        self.observation_faults=0
         self.points=None
         self.fault=True
         self.reset_recurrent=True
@@ -223,6 +224,7 @@ class PerWorld:
                 rel[valid]=r[valid]
                 self.history.append(self.last_stamp,self.tracker.pos,valid,reused)
         if self.fault:
+            self.observation_faults+=1
             self.tracker=Tracker(self.n)
             self.history.clear()
             valid[:]=False
@@ -453,7 +455,9 @@ class PerWorld:
             reward={1:self.cfg.reward.success_reward,2:self.cfg.reward.collision_penalty,3:0.}[outcome]
         metrics=dict(outcome=outcome,**paper,intervened=intervened,last_clearance=clearance,last_static_clearance=wall,
                      last_worker_contact=contact,last_worker_tilt=tilt,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
-                     last_goal_distance=before,last_goal_distance_after=dist,last_path=path,last_turn=turn)
+                     last_goal_distance=before,last_goal_distance_after=dist,last_path=path,last_turn=turn,
+                     last_observation_fault_frames=self.observation_faults,
+                     last_detection_overflow_frames=self.detection_overflows)
         if self.obstacle_policy:
             self.episode_reward+=reward
             self.episode_gate_steps+=int(intervened)

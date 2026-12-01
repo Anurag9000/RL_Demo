@@ -68,7 +68,7 @@ class RosGazeboParity(unittest.TestCase):
             world=PerWorld.__new__(PerWorld)
             world.n=n;world.args=cfg.args;world.cfg=cfg;world.goal=np.array([1.5,.8],np.float32)
             world.last_stamp=world.used_stamp=-float('inf');world.fault=True;world.obstacle_policy=False
-            world.tracker=Tracker(n);world.history=TrajectoryHistory(n,5);world.detection_overflows=0
+            world.tracker=Tracker(n);world.history=TrajectoryHistory(n,5);world.detection_overflows=0;world.observation_faults=0
             wrapper=VecPretextNormalize.__new__(VecPretextNormalize)
             wrapper.config=cfg;wrapper.args=types.SimpleNamespace(obs_seq_len=5);wrapper.device=device
             wrapper.num_envs=1;wrapper.max_human_num=n;wrapper.ring=True;wrapper.buffer_len=5

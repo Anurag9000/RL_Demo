@@ -131,6 +131,8 @@ def run(args):
                             case=venv.cases[int(venv.last_scenario[i])]
                             episode.update(worker_contact=bool(venv.last_worker_contact[i]),
                                 worker_tilt=bool(venv.last_worker_tilt[i]),
+                                observation_fault_frames=int(venv.last_observation_fault_frames[i]),
+                                detection_overflow_frames=int(venv.last_detection_overflow_frames[i]),
                                 outcome=int(codes[i]),scenario_family=case.get('family','legacy'),
                                 human_envelope_overlap=bool(venv.last_human_overlap[i]),
                                 wall_envelope_overlap=bool(venv.last_wall_overlap[i]),
@@ -173,6 +175,11 @@ def run(args):
         if episode_metrics:
             import numpy as np
             result['scene_split']=args.waffle_scene_split
+            if args.waffle_gazebo:
+                result['perception_count_definition']='Counts are decision observations per episode, including the initial observation and excluding the unused terminal observation; overflow counts observations with more detections than slots or unresolved tracker overflow.'
+                for key in ('observation_fault_frames','detection_overflow_frames'):
+                    result['total_'+key]=sum(e[key] for e in episode_metrics)
+                    result['episodes_with_'+key]=sum(e[key]>0 for e in episode_metrics)
             result['unique_scenarios']=len(scenario_ids)
             result['episode_metrics']=episode_metrics
             for k in ('path_m','time_s','rotation_rad','intrusion_s','straight_line_spl','final_goal_distance_m'):
@@ -227,6 +234,7 @@ def run(args):
                     paired=forecast_totals['paired_forecasts']
                     result['forecast_quality']={**forecast_totals,
                         'match_distance_m':.5,
+                        'frame_definition':'Tracks and forecasts are in odometry coordinates compared to world-frame truth. Odometry is initialized from the scenario start pose; accumulated localization error contributes to matching and forecast error.',
                         **{f'{mode}_{metric}_m':forecast_totals[f'{mode}_{metric}_sum_m']/paired if paired else None
                            for mode in ('gst','cv','persistence') for metric in ('ade','fde')}}
                 paper_itr,paper_sd=verify_and_apply_offline_metrics(episode_metrics,offline,pooled)
