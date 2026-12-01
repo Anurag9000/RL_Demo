@@ -67,7 +67,14 @@ class DetectorNode(Node):
                 # The pinned upstream model uses a spatial attention memory.
                 self.detector.reset()
             self.last_stamp=stamp
-            xy=self.detector.detect(msg.ranges,msg.range_min,msg.range_max)
+            if (getattr(self.args,'map_filtered_input',False) and len(msg.ranges)>0
+                    and np.isposinf(np.asarray(msg.ranges)).all()):
+                # The map filter only publishes after seeing usable raw returns.
+                # All filtered rays removed is an empty scene, not detector failure.
+                self.detector.reset()
+                xy=np.empty((0,2),dtype=np.float32)
+            else:
+                xy=self.detector.detect(msg.ranges,msg.range_min,msg.range_max)
             if (time.monotonic()-start>self.args.deadline
                     or self.get_clock().now().nanoseconds/1e9-stamp>self.args.max_age):
                 raise RuntimeError("Detector inference exceeded freshness/deadline")
@@ -91,6 +98,7 @@ def main():
     p.add_argument('--model',choices=['DR-SPAAM','DROW3'],default='DR-SPAAM')
     p.add_argument('--device',default='cpu')
     p.add_argument('--input-topic',default='/scan')
+    p.add_argument('--map-filtered-input',action='store_true', help='Input comes from the checked CrowdNav map filter')
     p.add_argument('--output-topic',default='/dr_spaam_detections')
     p.add_argument('--stride',type=int,default=1)
     p.add_argument('--confidence',type=float,default=.5)

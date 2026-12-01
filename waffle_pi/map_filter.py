@@ -72,7 +72,9 @@ class Filter(Node):
             return
         try:
             ranges=np.asarray(msg.ranges,dtype=float)
-            valid=np.isfinite(ranges)&(ranges>=msg.range_min)&(ranges<=msg.range_max)
+            valid=np.isfinite(ranges)&(ranges>=msg.range_min)&(ranges<=msg.range_max)&(ranges>0.)
+            if not valid.any():
+                raise ValueError('Raw scan has no usable returns; do not publish a filtered empty scan')
             if not np.isfinite(msg.angle_increment) or msg.angle_increment==0.:
                 raise ValueError("Invalid scan angles")
             # A scan is acquired across a revolution: one transform is an
