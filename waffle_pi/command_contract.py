@@ -16,8 +16,9 @@ def command_transport(policy_only, request_mode, message_type):
 
 
 def validate_policy_checkpoint(manifest, native, policy_only):
-    if policy_only and (not native or not manifest.get('waffle_native_action') or
+    if (policy_only or manifest.get('waffle_paper_policy_only',False)) and (not native or not manifest.get('waffle_native_action') or
                         not manifest.get('waffle_paper_policy_only') or
+                        manifest.get('waffle_tracking_contract') != 'nearest_v1' or
                         manifest.get('waffle_obstacle_policy', False) or
                         manifest.get('waffle_forecast_mode', 'gst') != 'gst'):
         raise ValueError('Policy-only output requires a native policy-only GST checkpoint without obstacle inputs')

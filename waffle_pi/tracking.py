@@ -5,6 +5,16 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 
+def nearest_people(points, robot_position, capacity):
+    # Stable nearest-first selection to fit the finite policy input.
+    points=np.asarray(points,dtype=float).reshape(-1,2)
+    robot_position=np.asarray(robot_position,dtype=float).reshape(2)
+    if capacity<1 or not np.isfinite(points).all() or not np.isfinite(robot_position).all():
+        raise ValueError('Invalid detections, robot position or tracking capacity')
+    order=np.argsort(np.linalg.norm(points-robot_position,axis=1),kind='stable')
+    return points[order[:capacity]]
+
+
 class Tracker:
     def __init__(self,n,gate=.6,expiry=1.,measurement_std=.08,process_std=.5):
         self.n,self.gate,self.expiry=n,gate,expiry
@@ -17,7 +27,7 @@ class Tracker:
         self.seen=np.zeros(n,bool)
         self.overflow=False
 
-    def update(self,points,stamp):
+    def update(self,points,stamp,replace_unmatched=False):
         points=np.asarray(points,dtype=float).reshape(-1,2)
         if not np.isfinite(points).all() or not np.isfinite(stamp):
             raise ValueError("Invalid detection")
@@ -55,7 +65,13 @@ class Tracker:
                 self.cov[i]=A@self.cov[i]@A.T+K@R@K.T
                 self.last[i],self.seen[i]=stamp,True
                 remaining.remove(j)
-        for i,j in zip(np.flatnonzero(~active),sorted(remaining)):
+        free=list(np.flatnonzero(~active))
+        if replace_unmatched:
+            # Observations are already capacity-limited. Evict unmatched tracks
+            # when a nearer, newly observed person must occupy a full table.
+            unmatched=[i for i in ids if not self.seen[i]]
+            free.extend(sorted(unmatched,key=lambda i:(self.last[i],i)))
+        for i,j in zip(free,sorted(remaining)):
             self.state[i]=(*points[j],0.,0.)
             self.cov[i]=np.diag([self.measurement_std**2]*2+[1.]*2)
             self.last[i],self.seen[i],reused[i]=stamp,True,True

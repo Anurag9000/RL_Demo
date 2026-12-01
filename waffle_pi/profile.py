@@ -83,6 +83,8 @@ def configure(config, args):
             args.waffle_obstacle_policy=g.get('obstacle_policy',False)
             if getattr(args, 'waffle_paper_policy_only', False) and (args.waffle_obstacle_policy or args.waffle_forecast_mode != 'gst'):
                 raise ValueError('Paper policy-only mode requires original observation architecture and GST forecasts')
+            if getattr(args, 'waffle_paper_policy_only', False):
+                args.waffle_tracking_contract='nearest_v1'
             if args.waffle_obstacle_policy:
                 args.waffle_reward_contract='route_delta_v2'
             args.waffle_gazebo_worker_sha=hashlib.sha256(worker.read_bytes()).hexdigest()

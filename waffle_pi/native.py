@@ -79,6 +79,8 @@ def profile_contract(args):
         result['waffle_fidelity_sha']=args.waffle_fidelity_sha
     if getattr(args,'waffle_gazebo',False):
         result['waffle_paper_policy_only']=bool(getattr(args,'waffle_paper_policy_only',False))
+        if result['waffle_paper_policy_only']:
+            result['waffle_tracking_contract']=getattr(args,'waffle_tracking_contract',None)
         result.update(waffle_gazebo=True,waffle_gazebo_model_sha=args.waffle_gazebo_model_sha,
                       waffle_gazebo_worker_sha=args.waffle_gazebo_worker_sha,
                       waffle_detector_sha=args.waffle_detector_sha,waffle_safety_sha=args.waffle_safety_sha)

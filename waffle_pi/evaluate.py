@@ -159,6 +159,7 @@ def run(args):
                 steps+=1
         elapsed=time.perf_counter()-start
         result={'waffle_paper_policy_only':bool(getattr(args, 'waffle_paper_policy_only', False)),
+                'waffle_tracking_contract':getattr(args, 'waffle_tracking_contract', None),
                 'episodes':len(rewards),'outcomes':dict(outcomes),
                 'success_rate':outcomes['ReachGoal']/len(rewards),
                 'collision_rate':outcomes['Collision']/len(rewards),

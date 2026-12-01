@@ -208,10 +208,14 @@ class PerWorld:
                 self.history.clear()
             self.used_stamp=self.last_stamp
             points=self.points[np.linalg.norm(self.points-xy,axis=-1)<=self.cfg.robot.sensor_range]
-            if self.obstacle_policy:
+            excess_detections=len(points)>self.n and getattr(self.args, 'waffle_paper_policy_only', False)
+            if getattr(self.args, 'waffle_paper_policy_only', False):
+                from waffle_pi.tracking import nearest_people
+                points=nearest_people(points,xy,self.n)
+            elif self.obstacle_policy:
                 points=points[np.argsort(np.linalg.norm(points-xy,axis=-1),kind='stable')]
-            reused=self.tracker.update(points,self.last_stamp)
-            self.detection_overflows+=int(self.tracker.overflow)
+            reused=self.tracker.update(points,self.last_stamp,replace_unmatched=getattr(self.args, 'waffle_paper_policy_only', False))
+            self.detection_overflows+=int(excess_detections or self.tracker.overflow)
             self.fault=self.tracker.overflow and not self.obstacle_policy
             if not self.fault:
                 r=self.tracker.pos-xy
@@ -635,6 +639,7 @@ class GazeboVecEnv(VecEnv):
                 scenario_id=np.asarray(scenario_id),lane=np.asarray(lane,dtype=np.int32),episode_number=np.asarray(episode_number,dtype=np.int32),
                 split=np.asarray(self.args.waffle_scene_split),seed=np.asarray(self.args.seed,dtype=np.int64),
                 waffle_paper_policy_only=np.asarray(bool(getattr(self.args,'waffle_paper_policy_only',False)),dtype=np.bool_),
+                waffle_tracking_contract=np.asarray(getattr(self.args,'waffle_tracking_contract','')),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
                 detector_sha256=np.asarray(self.eval_hashes['detector_sha256']),

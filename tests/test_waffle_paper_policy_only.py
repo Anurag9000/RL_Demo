@@ -74,12 +74,14 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             env=GazeboVecEnv.__new__(GazeboVecEnv)
             env.worlds=[world];env.eval_trace_dir=Path(tmp)
             env.cfg=SimpleNamespace(robot=SimpleNamespace(radius=.25),env=SimpleNamespace(time_step=.25))
-            env.args=SimpleNamespace(waffle_scene_split='validation',seed=7,waffle_paper_policy_only=True)
+            env.args=SimpleNamespace(waffle_scene_split='validation',seed=7,waffle_paper_policy_only=True,waffle_tracking_contract='nearest_v1')
             env.eval_hashes={key:'fixture' for key in ('profile_sha256','checkpoint_sha256',
                 'detector_sha256','model_sdf_sha256','worker_sha256')}
             env._save_eval_trace(0,0,'case',1,{'paper_sd_m':None,'outcome':2,'paper_itr':0.})
             trace=next(Path(tmp).glob('*.npz'))
-            with np.load(trace) as data: self.assertTrue(data['waffle_paper_policy_only'].item())
+            with np.load(trace) as data:
+                self.assertTrue(data['waffle_paper_policy_only'].item())
+                self.assertEqual(data['waffle_tracking_contract'].item(),'nearest_v1')
             score=json.loads(trace.with_suffix('.forecast.json').read_text())
             self.assertEqual(score['paired_forecasts'],1)
             self.assertEqual(score['gst_ade_sum_m'],0.)
@@ -95,6 +97,8 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 check_checkpoint(ckpt, True, {'waffle_paper_policy_only': True})
             manifest.write_text(json.dumps({'waffle_native_action': True, 'waffle_paper_policy_only': True}))
             check_checkpoint(ckpt, True, {'waffle_paper_policy_only': True})
+            with self.assertRaisesRegex(ValueError, 'waffle_tracking_contract'):
+                check_checkpoint(ckpt, True, {'waffle_tracking_contract': 'nearest_v1'})
             with self.assertRaisesRegex(ValueError, 'waffle_paper_policy_only'):
                 check_checkpoint(ckpt, True, {'waffle_paper_policy_only': False})
 

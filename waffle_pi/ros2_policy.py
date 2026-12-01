@@ -66,6 +66,7 @@ class Shadow(Node):
                  waffle_humans=opts.humans,gst_adjacent_mask=opts.gst_adjacent_mask)
             if opts.waffle_native_action else None)
         validate_policy_checkpoint(manifest,opts.waffle_native_action,opts.policy_only_cmd_vel)
+        self.policy_only=bool(manifest.get('waffle_paper_policy_only',False))
         self.obstacle_policy=bool(manifest.get('waffle_obstacle_policy',False))
         self.forecast_mode=manifest.get('waffle_forecast_mode','gst')
         if self.obstacle_policy and not manifest.get('waffle_fidelity_sha'):
@@ -206,9 +207,12 @@ class Shadow(Node):
             if not np.isfinite(points).all():
                 raise ValueError('Invalid person detection coordinates')
             points=points[np.linalg.norm(points-xy,axis=-1)<=self.opts.sensor_range]
-            if self.obstacle_policy:
+            if self.policy_only:
+                from .tracking import nearest_people
+                points=nearest_people(points,xy,self.n)
+            elif self.obstacle_policy:
                 points=points[np.argsort(np.linalg.norm(points-xy,axis=-1),kind='stable')]
-            reused=self.tracker.update(points,stamp)
+            reused=self.tracker.update(points,stamp,replace_unmatched=self.policy_only)
             if self.tracker.overflow and not self.obstacle_policy:
                 raise RuntimeError("Unassociated detections exceed available track slots")
             rel=self.tracker.pos-xy

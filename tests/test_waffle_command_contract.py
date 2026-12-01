@@ -33,12 +33,13 @@ class CommandContractTests(unittest.TestCase):
                 self.assertEqual((message.header.stamp,message.header.frame_id),('time','base_link'))
 
     def test_direct_output_requires_matching_policy_contract(self):
-        good={'waffle_native_action': True, 'waffle_paper_policy_only': True}
+        good={'waffle_native_action': True, 'waffle_paper_policy_only': True, 'waffle_tracking_contract': 'nearest_v1'}
         validate_policy_checkpoint(good, True, True)
         for invalid in ({}, {'waffle_native_action': True}, {**good,'waffle_obstacle_policy':True},
                         {**good,'waffle_forecast_mode':'persistence'}):
             with self.assertRaises(ValueError): validate_policy_checkpoint(invalid, True, True)
         with self.assertRaises(ValueError): validate_policy_checkpoint(good, False, True)
+        with self.assertRaises(ValueError): validate_policy_checkpoint({'waffle_paper_policy_only': True}, True, False)
         validate_policy_checkpoint({}, False, False)
 
 if __name__ == '__main__': unittest.main()
