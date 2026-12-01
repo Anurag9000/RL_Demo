@@ -1,4 +1,4 @@
-"""Host-side ROS 2 shadow inference; never publishes directly to /cmd_vel.
+"""Host-side ROS 2 policy inference with explicit shadow, request or policy-only output.
 
 Input detection PoseArray must be a timestamped DR-SPAAM (or equivalent)
 person-center detection stream. TF2 converts it to odom. Goals must be
@@ -19,7 +19,7 @@ from rclpy.node import Node
 from rclpy.time import Time
 from rclpy.duration import Duration
 from rclpy.qos import qos_profile_sensor_data
-from geometry_msgs.msg import PoseArray, PoseStamped, TwistStamped
+from geometry_msgs.msg import PoseArray, PoseStamped, Twist, TwistStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
 from .obstacle_scan import SECTORS, scan_features, scan_points
@@ -28,6 +28,7 @@ from tf2_ros import Buffer, TransformListener
 from .tracking import Tracker, TrajectoryHistory
 from .dynamics import DriveLimits, command_twist
 from .native import native_twist,check_checkpoint,COMMISSION_V,COMMISSION_W
+from .command_contract import command_transport, validate_policy_checkpoint, make_command
 
 
 def rotation(q):
@@ -64,6 +65,7 @@ class Shadow(Node):
                  waffle_radius=opts.radius,waffle_sensor_range=opts.sensor_range,
                  waffle_humans=opts.humans,gst_adjacent_mask=opts.gst_adjacent_mask)
             if opts.waffle_native_action else None)
+        validate_policy_checkpoint(manifest,opts.waffle_native_action,opts.policy_only_cmd_vel)
         self.obstacle_policy=bool(manifest.get('waffle_obstacle_policy',False))
         self.forecast_mode=manifest.get('waffle_forecast_mode','gst')
         if self.obstacle_policy and not manifest.get('waffle_fidelity_sha'):
@@ -112,10 +114,12 @@ class Shadow(Node):
         self.create_subscription(Odometry,'/odom',self.on_odom,qos_profile_sensor_data)
         self.create_subscription(PoseArray,opts.detection_topic,self.on_detections,qos_profile_sensor_data)
         self.create_subscription(PoseStamped,'/crowdnav/goal',self.on_goal,1)
-        topic='/crowdnav/cmd_vel_requested' if opts.enable_requests else '/crowdnav/cmd_vel_shadow'
-        self.pub=self.create_publisher(TwistStamped,topic,1)
+        topic,kind=command_transport(opts.policy_only_cmd_vel,opts.enable_requests,opts.cmd_vel_type)
+        self.stamped_command=(kind=='stamped')
+        self.pub=self.create_publisher(TwistStamped if self.stamped_command else Twist,topic,1)
         self.create_timer(.25,self.tick)
-        self.get_logger().warning('Request mode; independent Pi gate required' if opts.enable_requests else 'Shadow mode; no motor requests')
+        self.get_logger().warning('Policy-only direct command output' if opts.policy_only_cmd_vel else
+            'Request mode; independent Pi gate required' if opts.enable_requests else 'Shadow mode; no motor requests')
 
     def on_scan(self,msg):
         self.scan=msg
@@ -148,11 +152,8 @@ class Shadow(Node):
         self.tracker=Tracker(self.n)
 
     def publish(self,v,w):
-        msg=TwistStamped()
-        msg.header.stamp=self.get_clock().now().to_msg()
-        msg.header.frame_id='base_link'
-        msg.twist.linear.x,msg.twist.angular.z=float(v),float(w)
-        self.pub.publish(msg)
+        stamp=self.get_clock().now().to_msg() if self.stamped_command else None
+        self.pub.publish(make_command(v,w,self.stamped_command,stamp,Twist,TwistStamped))
 
     def fresh(self,header):
         stamp=header.stamp.sec+header.stamp.nanosec/1e9
@@ -174,7 +175,10 @@ class Shadow(Node):
             stamp=self.detections.header.stamp.sec+self.detections.header.stamp.nanosec/1e9
             if stamp<=self.last_stamp:
                 # Do not insert duplicate detections as new trajectory samples.
-                self.publish(0.,0.)
+                # In direct policy mode the previously issued policy command remains
+                # valid until a fresh sample or the existing freshness limit.
+                if not self.opts.policy_only_cmd_vel:
+                    self.publish(0.,0.)
                 return
             if stamp-self.last_stamp>.5:
                 self.clear_history()
@@ -277,7 +281,10 @@ def main():
     parser.add_argument('--safety-calibration')
     parser.add_argument('--detector-weights')
     parser.add_argument('--enable-requests',action='store_true')
+    parser.add_argument('--policy-only-cmd-vel',action='store_true', help='Publish the native policy command directly to /cmd_vel')
+    parser.add_argument('--cmd-vel-type',choices=('stamped','twist'),default='stamped')
     opts,ros_args=parser.parse_known_args()
+    command_transport(opts.policy_only_cmd_vel,opts.enable_requests,opts.cmd_vel_type)
     from .native import resolve_gst_mask
     opts.gst_adjacent_mask=resolve_gst_mask(
         opts.gst_adjacent_mask,native=opts.waffle_native_action,
