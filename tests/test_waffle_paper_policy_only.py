@@ -34,6 +34,34 @@ class PaperPolicyOnlyTests(unittest.TestCase):
         _, reward=wrapper.process_obs_rew(obs, np.array([False,True]), torch.tensor([[1.],[-20.]]))
         torch.testing.assert_close(reward, torch.tensor([[-9.],[-20.]]))
 
+    def test_gazebo_step_uses_policy_twist_and_paper_progress(self):
+        import math
+        import numpy as np
+        from test_waffle_gazebo_integration import FIXTURE, FakeWorker, FakeDetector
+        from waffle_pi.dynamics import DriveLimits
+        from waffle_pi.native import safety_parameters
+        class CaptureWorker(FakeWorker):
+            def step(self, iterations, v, w, humans, stop=False):
+                self.last_command = (v, w, stop)
+                return super().step(iterations, v, w, humans, stop)
+        profile=json.loads(Path('configs/waffle_gazebo.example.json').read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            model=Path(tmp)/'model.sdf'; model.write_text(FIXTURE)
+            cfg=SimpleNamespace(fidelity=profile, sim=SimpleNamespace(human_num=1,arena_size=2.5), env=SimpleNamespace(time_step=.25,time_limit=90.), robot=SimpleNamespace(radius=.25,v_pref=.1,sensor_range=3.), reward=SimpleNamespace(discomfort_dist=.25,discomfort_penalty_factor=10.,success_reward=10.,collision_penalty=-20.), waffle_safety=safety_parameters(None,.25), waffle_limits=DriveLimits(max_linear=.1,max_angular=.5))
+            args=SimpleNamespace(seed=4,waffle_gazebo_model=str(model),waffle_gazebo_worker='fixture',waffle_gazebo_timeout=2.,waffle_detector_weights='fixture',waffle_gazebo_detector_device='cpu',waffle_eval_episodes=0,waffle_paper_policy_only=True)
+            world=PerWorld(cfg,args,torch.device('cpu'),tmp,0,CaptureWorker,FakeDetector)
+            try:
+                world.reset(profile['scene']['scenarios'][0])
+                before=np.linalg.norm(np.asarray(world.state['truth'][:2])-world.goal)
+                _, reward, done, _=world.step([1.,0.], [[0.,0.]])
+                after=np.linalg.norm(np.asarray(world.state['truth'][:2])-world.goal)
+                self.assertFalse(done)
+                self.assertAlmostEqual(reward,2*(before-after),places=6)
+                self.assertAlmostEqual(world.worker.last_command[0],.1*math.tanh(1.),places=6)
+                self.assertFalse(world.worker.last_command[2])
+            finally:
+                world.close()
+
     def test_checkpoint_mode_is_not_interchangeable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); (root/'checkpoints').mkdir()
