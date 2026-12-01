@@ -31,7 +31,7 @@ class NearestPeopleTests(unittest.TestCase):
         world.state={'odom':[0.,0.,0.],'time':1.,'twist':[0.,0.]}
         world.goal=np.array([3.,0.]);world.points=np.array([[3.,0.],[.3,0.],[1.,0.]])
         world.last_stamp=1.;world.used_stamp=0.;world.fault=False;world.obstacle_policy=False
-        world.tracker=Tracker(2);world.history=TrajectoryHistory(2,5);world.detection_overflows=0;world.observation_faults=0
+        world.tracker=Tracker(2);world.history=TrajectoryHistory(2,5);world.detection_overflows=0;world.observation_faults=0;world.observation_reuses=0
         obs=world.observe()
         self.assertFalse(world.fault)
         self.assertEqual(world.detection_overflows,1)
@@ -44,11 +44,20 @@ class NearestPeopleTests(unittest.TestCase):
         self.assertEqual(obs['visible_masks'].sum(),2)
         self.assertTrue(np.any(np.isclose(obs['spatial_edges'][:,1],-.4)))
         self.assertEqual(world.detection_overflows,2)
-        world.points=None;world.last_stamp=1.5;world.state['time']=1.5
+        frames=len(world.history.frames)
+        world.state['time']=1.35
+        obs=world.observe()
+        self.assertFalse(world.fault)
+        self.assertEqual(world.observation_reuses,1)
+        self.assertEqual(len(world.history.frames),frames)
+        world.state['time']=1.8
         obs=world.observe()
         self.assertTrue(world.fault)
         self.assertEqual(world.observation_faults,1)
         self.assertFalse(obs['visible_masks'].any())
+        world.points=None;world.last_stamp=1.9;world.state['time']=1.9
+        world.observe()
+        self.assertEqual(world.observation_faults,2)
 
     def test_empty_and_invalid_inputs(self):
         self.assertEqual(nearest_people([], [0.,0.],3).shape,(0,2))

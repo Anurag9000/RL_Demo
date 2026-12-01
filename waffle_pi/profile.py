@@ -93,6 +93,7 @@ def configure(config, args):
                 args.waffle_tracking_contract='nearest_v1'
                 args.waffle_action_contract='signed_tanh_v1'
                 args.waffle_attention_contract='no_visible_zero_v1'
+                args.waffle_observation_contract='reuse_fresh_v1'
                 args.waffle_transport_contract=g.get('command_transport','raw_v1')
                 if args.waffle_transport_contract not in ('raw_v1','robotis_ros2_centistep_v1'):
                     raise ValueError('Unknown policy-only command transport')

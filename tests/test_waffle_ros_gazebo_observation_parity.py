@@ -68,7 +68,7 @@ class RosGazeboParity(unittest.TestCase):
             world=PerWorld.__new__(PerWorld)
             world.n=n;world.args=cfg.args;world.cfg=cfg;world.goal=np.array([1.5,.8],np.float32)
             world.last_stamp=world.used_stamp=-float('inf');world.fault=True;world.obstacle_policy=False
-            world.tracker=Tracker(n);world.history=TrajectoryHistory(n,5);world.detection_overflows=0;world.observation_faults=0
+            world.tracker=Tracker(n);world.history=TrajectoryHistory(n,5);world.detection_overflows=0;world.observation_faults=0;world.observation_reuses=0
             wrapper=VecPretextNormalize.__new__(VecPretextNormalize)
             wrapper.config=cfg;wrapper.args=types.SimpleNamespace(obs_seq_len=5);wrapper.device=device
             wrapper.num_envs=1;wrapper.max_human_num=n;wrapper.ring=True;wrapper.buffer_len=5
@@ -88,7 +88,7 @@ class RosGazeboParity(unittest.TestCase):
             node.clear_history=clear_history
             frames=[(10.,[[1.1,-.2],[.6,.7],[2.,2.]]),(10.25,[[1.13,-.2],[.64,.7],[2.,2.]]),
                     (10.5,[[1.16,-.2],[.4,-.8],[2.,2.]]),(10.75,[]),(11.,[[.45,-.75]])]
-            for stamp,points in frames:
+            for index,(stamp,points) in enumerate(frames):
                 x,y,heading=.4,-.3,.6; speed=.04
                 header=types.SimpleNamespace(frame_id='odom',stamp=types.SimpleNamespace(sec=int(stamp),nanosec=int(round((stamp%1)*1e9))))
                 pos=types.SimpleNamespace(x=x,y=y,z=0.)
@@ -102,10 +102,25 @@ class RosGazeboParity(unittest.TestCase):
                 sim={k:torch.as_tensor(v)[None] for k,v in raw.items()}
                 sim,_=wrapper.process_obs_rew(sim,np.array([False]),torch.zeros((1,1)))
                 with patch.object(ros.time,'monotonic',return_value=100.):ros.Shadow.tick(node)
-                self.assertEqual(len(actor.observations),len([f for f in frames if f[0]<=stamp]))
+                self.assertEqual(len(actor.observations),index+1+(1 if index>=2 else 0))
                 real=actor.observations[-1]
                 for key in ('robot_node','temporal_edges','spatial_edges','visible_masks','detected_human_num'):
                     torch.testing.assert_close(real[key],sim[key],atol=1e-6,rtol=1e-6,msg=lambda s:f'{key}: {s}')
+                if index==1:
+                    # The policy ticks again before a new detector frame arrives.
+                    old_history=len(world.history.frames);old_ros_history=len(node.history.frames)
+                    world.state['time']=stamp+.1
+                    repeated=world.observe()
+                    self.assertFalse(world.fault)
+                    self.assertEqual(world.observation_reuses,1)
+                    self.assertEqual(len(world.history.frames),old_history)
+                    repeated={k:torch.as_tensor(v)[None] for k,v in repeated.items()}
+                    repeated,_=wrapper.process_obs_rew(repeated,np.array([False]),torch.zeros((1,1)))
+                    with patch.object(ros.time,'monotonic',return_value=100.):ros.Shadow.tick(node)
+                    self.assertEqual(len(node.history.frames),old_ros_history)
+                    self.assertEqual(len(actor.observations),3)
+                    for key in ('robot_node','temporal_edges','spatial_edges','visible_masks','detected_human_num'):
+                        torch.testing.assert_close(actor.observations[-1][key],repeated[key],atol=1e-6,rtol=1e-6)
             sys.modules.pop('waffle_pi.ros2_policy',None)
 
 if __name__=='__main__':unittest.main()

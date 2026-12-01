@@ -34,14 +34,14 @@ class RosPolicyOfflineTests(unittest.TestCase):
             published=[]; cleared=[]
             obj=types.SimpleNamespace(goal=object(),odom=types.SimpleNamespace(header=header),
                 detections=types.SimpleNamespace(header=header),odom_at=100.,det_at=100.,last_stamp=10.,
-                opts=types.SimpleNamespace(policy_only_cmd_vel=True),fresh=lambda header:True,
+                opts=types.SimpleNamespace(policy_only_cmd_vel=True),policy_only=False,fresh=lambda header:True,
                 publish=lambda v,w:published.append((v,w)),clear_history=lambda:cleared.append(True))
             with patch.object(adapter.time,'monotonic',return_value=100.):
                 adapter.Shadow.tick(obj)
-                self.assertEqual(published,[])
+                self.assertEqual(published,[(0.,0.)])
                 obj.opts.policy_only_cmd_vel=False
                 adapter.Shadow.tick(obj)
-                self.assertEqual(published,[(0.,0.)])
+                self.assertEqual(published,[(0.,0.),(0.,0.)])
                 obj.opts.policy_only_cmd_vel=True;obj.odom_at=99.
                 adapter.Shadow.tick(obj)
                 self.assertEqual(published[-1],(0.,0.))

@@ -163,6 +163,7 @@ class Shadow(Node):
         self.history.clear()
         self.masks.zero_()
         self.tracker=Tracker(self.n)
+        self.last_stamp=-float('inf')
 
     def publish(self,v,w):
         stamp=self.get_clock().now().to_msg() if self.stamped_command else None
@@ -186,14 +187,11 @@ class Shadow(Node):
                 self.publish(0.,0.)
                 return
             stamp=self.detections.header.stamp.sec+self.detections.header.stamp.nanosec/1e9
-            if stamp<=self.last_stamp:
-                # Do not insert duplicate detections as new trajectory samples.
-                # In direct policy mode the previously issued policy command remains
-                # valid until a fresh sample or the existing freshness limit.
-                if not self.opts.policy_only_cmd_vel:
-                    self.publish(0.,0.)
+            duplicate=stamp==self.last_stamp and self.policy_only
+            if stamp<self.last_stamp or (stamp==self.last_stamp and not self.policy_only):
+                self.publish(0.,0.)
                 return
-            if stamp-self.last_stamp>.5:
+            if not duplicate and stamp-self.last_stamp>.5:
                 self.clear_history()
             self.last_stamp=stamp
             pos=self.odom.pose.pose.position
@@ -224,12 +222,14 @@ class Shadow(Node):
                 points=nearest_people(points,xy,self.n)
             elif self.obstacle_policy:
                 points=points[np.argsort(np.linalg.norm(points-xy,axis=-1),kind='stable')]
-            reused=self.tracker.update(points,stamp,replace_unmatched=self.policy_only)
-            if self.tracker.overflow and not self.obstacle_policy:
-                raise RuntimeError("Unassociated detections exceed available track slots")
+            if not duplicate:
+                reused=self.tracker.update(points,stamp,replace_unmatched=self.policy_only)
+                if self.tracker.overflow and not self.obstacle_policy:
+                    raise RuntimeError("Unassociated detections exceed available track slots")
             rel=self.tracker.pos-xy
             seen=self.tracker.seen & (np.linalg.norm(rel,axis=-1)<=self.opts.sensor_range)
-            self.history.append(stamp,self.tracker.pos,seen,reused)
+            if not duplicate:
+                self.history.append(stamp,self.tracker.pos,seen,reused)
             history,history_mask=self.history.sample(stamp)
             mask=torch.as_tensor(seen,device=self.device)
             pred,valid=self.gst.forward(torch.as_tensor(history,device=self.device),

@@ -132,6 +132,7 @@ def run(args):
                             episode.update(worker_contact=bool(venv.last_worker_contact[i]),
                                 worker_tilt=bool(venv.last_worker_tilt[i]),
                                 observation_fault_frames=int(venv.last_observation_fault_frames[i]),
+                                observation_reuse_frames=int(venv.last_observation_reuse_frames[i]),
                                 detection_overflow_frames=int(venv.last_detection_overflow_frames[i]),
                                 outcome=int(codes[i]),scenario_family=case.get('family','legacy'),
                                 human_envelope_overlap=bool(venv.last_human_overlap[i]),
@@ -164,6 +165,7 @@ def run(args):
                 'waffle_tracking_contract':getattr(args, 'waffle_tracking_contract', None),
                 'waffle_action_contract':getattr(args, 'waffle_action_contract', None),
                 'waffle_attention_contract':getattr(args, 'waffle_attention_contract', None),
+                'waffle_observation_contract':getattr(args, 'waffle_observation_contract', None),
                 'waffle_transport_contract':getattr(args, 'waffle_transport_contract', None),
                 'episodes':len(rewards),'outcomes':dict(outcomes),
                 'success_rate':outcomes['ReachGoal']/len(rewards),
@@ -179,8 +181,8 @@ def run(args):
             import numpy as np
             result['scene_split']=args.waffle_scene_split
             if args.waffle_gazebo:
-                result['perception_count_definition']='Counts are decision observations per episode, including the initial observation and excluding the unused terminal observation; overflow counts observations with more detections than slots or unresolved tracker overflow.'
-                for key in ('observation_fault_frames','detection_overflow_frames'):
+                result['perception_count_definition']='Counts are decision observations per episode, including the initial observation and excluding the unused terminal observation; reuse counts repeated but fresh observations; overflow counts observations with more detections than slots or unresolved tracker overflow.'
+                for key in ('observation_fault_frames','observation_reuse_frames','detection_overflow_frames'):
                     result['total_'+key]=sum(e[key] for e in episode_metrics)
                     result['episodes_with_'+key]=sum(e[key]>0 for e in episode_metrics)
             result['unique_scenarios']=len(scenario_ids)
@@ -230,7 +232,8 @@ def run(args):
                                       getattr(args,'waffle_tracking_contract',None),
                                       getattr(args,'waffle_action_contract',None),
                                       getattr(args,'waffle_transport_contract',None),
-                                      getattr(args,'waffle_attention_contract',None))
+                                      getattr(args,'waffle_attention_contract',None),
+                                      getattr(args,'waffle_observation_contract',None))
                 if getattr(args,'waffle_paper_policy_only',False):
                     if any(not e['policy_action_trace'] or not e['policy_action_trace']['verified'] for e in offline['episodes']):
                         raise RuntimeError('Missing verified policy action trace')

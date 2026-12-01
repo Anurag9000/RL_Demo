@@ -85,6 +85,7 @@ def profile_contract(args):
             result['waffle_tracking_contract']=getattr(args,'waffle_tracking_contract',None)
             result['waffle_action_contract']=getattr(args,'waffle_action_contract',None)
             result['waffle_attention_contract']=getattr(args,'waffle_attention_contract',None)
+            result['waffle_observation_contract']=getattr(args,'waffle_observation_contract',None)
             result['waffle_transport_contract']=getattr(args,'waffle_transport_contract','raw_v1')
         result.update(waffle_gazebo=True,waffle_gazebo_model_sha=args.waffle_gazebo_model_sha,
                       waffle_gazebo_worker_sha=args.waffle_gazebo_worker_sha,

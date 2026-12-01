@@ -21,6 +21,7 @@ def validate_policy_checkpoint(manifest, native, policy_only):
                         manifest.get('waffle_tracking_contract') != 'nearest_v1' or
                         manifest.get('waffle_action_contract') != 'signed_tanh_v1' or
                         manifest.get('waffle_attention_contract') != 'no_visible_zero_v1' or
+                        manifest.get('waffle_observation_contract') != 'reuse_fresh_v1' or
                         manifest.get('waffle_transport_contract','raw_v1') not in ('raw_v1','robotis_ros2_centistep_v1') or
                         manifest.get('waffle_obstacle_policy', False) or
                         manifest.get('waffle_forecast_mode', 'gst') != 'gst'):

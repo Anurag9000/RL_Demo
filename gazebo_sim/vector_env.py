@@ -102,6 +102,7 @@ class PerWorld:
         self.episode_terms={}
         self.detection_overflows=0
         self.observation_faults=0
+        self.observation_reuses=0
         self.points=None
         self.fault=True
         self.reset_recurrent=True
@@ -202,9 +203,17 @@ class PerWorld:
         valid=np.zeros(self.n,bool)
         rel=np.full((self.n,2),15.,np.float32)
         previous_fault=self.fault
-        self.fault=(self.points is None or self.last_stamp<=self.used_stamp
+        policy_only=getattr(self.args,'waffle_paper_policy_only',False)
+        duplicate=policy_only and self.last_stamp==self.used_stamp
+        self.fault=(self.points is None or self.last_stamp<self.used_stamp
+                    or (self.last_stamp==self.used_stamp and not policy_only)
                     or self.state['time']-self.last_stamp>.5)
-        if not self.fault:
+        if not self.fault and duplicate:
+            self.observation_reuses+=1
+            r=self.tracker.pos-xy
+            valid=self.tracker.seen&(np.linalg.norm(r,axis=-1)<=self.cfg.robot.sensor_range)
+            rel[valid]=r[valid]
+        elif not self.fault:
             if self.last_stamp-self.used_stamp>.5:
                 self.tracker=Tracker(self.n)
                 self.history.clear()
@@ -464,6 +473,7 @@ class PerWorld:
                      last_worker_contact=contact,last_worker_tilt=tilt,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
                      last_goal_distance=before,last_goal_distance_after=dist,last_path=path,last_turn=turn,
                      last_observation_fault_frames=self.observation_faults,
+                     last_observation_reuse_frames=self.observation_reuses,
                      last_detection_overflow_frames=self.detection_overflows)
         if self.obstacle_policy:
             self.episode_reward+=reward
@@ -669,6 +679,7 @@ class GazeboVecEnv(VecEnv):
                 waffle_tracking_contract=np.asarray(getattr(self.args,'waffle_tracking_contract','')),
                 waffle_action_contract=np.asarray(getattr(self.args,'waffle_action_contract','')),
                 waffle_attention_contract=np.asarray(getattr(self.args,'waffle_attention_contract','')),
+                waffle_observation_contract=np.asarray(getattr(self.args,'waffle_observation_contract','')),
                 waffle_transport_contract=np.asarray(getattr(self.args,'waffle_transport_contract','')),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
