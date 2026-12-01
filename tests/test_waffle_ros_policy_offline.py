@@ -46,6 +46,12 @@ class RosPolicyOfflineTests(unittest.TestCase):
                 adapter.Shadow.tick(obj)
                 self.assertEqual(published[-1],(0.,0.))
                 self.assertEqual(len(cleared),1)
+            goal=types.SimpleNamespace(header=types.SimpleNamespace(frame_id='odom'))
+            obj.last_stamp=10.
+            adapter.Shadow.on_goal(obj,goal)
+            self.assertIs(obj.goal,goal)
+            self.assertEqual(obj.last_stamp,-float('inf'))
+            self.assertEqual(len(cleared),2)
             sys.modules.pop('waffle_pi.ros2_policy',None)
 
 if __name__ == '__main__': unittest.main()

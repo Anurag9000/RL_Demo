@@ -138,6 +138,9 @@ class Shadow(Node):
         else:
             self.goal=msg
         self.clear_history()
+        # A fresh goal must be evaluated even if the latest detection frame
+        # is the same frame used for the preceding goal.
+        self.last_stamp=-float('inf')
 
     def goal_xy(self):
         p=self.goal.pose.position
