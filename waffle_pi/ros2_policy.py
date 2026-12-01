@@ -136,6 +136,14 @@ class Shadow(Node):
             self.get_logger().error('Goal must be in map or odom')
             self.goal=None
         else:
+            p=msg.pose.position
+            if self.goal is not None and self.goal.header.frame_id==msg.header.frame_id:
+                old=self.goal.pose.position
+                if (p.x,p.y,p.z)==(old.x,old.y,old.z):
+                    # Repeated goal publication must not discard observations
+                    # or erase the recurrent policy state.
+                    self.goal=msg
+                    return
             self.goal=msg
         self.clear_history()
         # A fresh goal must be evaluated even if the latest detection frame
