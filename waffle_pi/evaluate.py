@@ -238,6 +238,11 @@ def run(args):
                     if any(not e['policy_action_trace'] or not e['policy_action_trace']['verified'] for e in offline['episodes']):
                         raise RuntimeError('Missing verified policy action trace')
                     result['policy_action_trace_verified']=True
+                    if any(not e['policy_observation_trace'] or not e['policy_observation_trace']['verified'] for e in offline['episodes']):
+                        raise RuntimeError('Missing verified policy observation trace')
+                    result['policy_observation_trace_verified']=True
+                    result['observation_age_s']=[dict(scenario_id=e['scenario_id'],**e['policy_observation_trace']) for e in offline['episodes']]
+                    result['forecast_age_comparison_definition']='Diagnostic only: match visible tracks to same-tick world truth, compare raw GST with time-shifted GST using linear interpolation and constant-velocity extrapolation beyond its horizon; localization error is included.'
                 forecast_totals=Counter()
                 for path in sorted(trace_dir.glob('*.forecast.json')):
                     forecast_totals.update(json.loads(path.read_text()))

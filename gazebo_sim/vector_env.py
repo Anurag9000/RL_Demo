@@ -98,6 +98,7 @@ class PerWorld:
         self.scan=None
         self.commands=[]
         self.policy_latents=[]
+        self.observation_samples=[]
         self.forecasts=[]
         self.episode_terms={}
         self.detection_overflows=0
@@ -240,6 +241,10 @@ class PerWorld:
             valid[:]=False
             rel[:]=15.
         self.reset_recurrent=previous_fault or self.fault
+        if policy_only and getattr(self.args,'waffle_eval_episodes',0):
+            stamp_valid=math.isfinite(self.last_stamp)
+            self.observation_samples.append((float(self.state['time']),
+                float(self.last_stamp) if stamp_valid else 0.,stamp_valid,self.fault,duplicate and not self.fault,int(valid.sum())))
         hist,mask=self.history.sample(self.last_stamp)
         v=self.state['twist'][0]
         obs=dict(robot_node=np.asarray([[x,y,self.cfg.robot.radius,*self.goal,self.cfg.robot.v_pref,theta%(2*math.pi)]],np.float32),
@@ -657,8 +662,17 @@ class GazeboVecEnv(VecEnv):
             if (latents.shape!=(world.steps,2) or len(commands)!=world.steps*world.substeps
                     or not np.isfinite(latents).all() or not np.isfinite(commands).all()):
                 raise RuntimeError('policy-only action trace is incomplete or invalid')
+            observations=np.asarray(world.observation_samples[:world.steps],dtype=np.float64).reshape(-1,6)
+            if observations.shape!=(world.steps,6) or len(world.forecasts)!=world.steps:
+                raise RuntimeError('policy-only observation trace is incomplete')
+            forecast_arrays=[np.stack(items) for items in zip(*world.forecasts)]
             failure=world.first_failure
-            command_trace=dict(policy_latents=latents,command_samples=commands,command_reasons=reasons,
+            command_trace=dict(observation_samples=observations,
+                observation_columns=np.asarray(['decision_time','detection_time','stamp_valid','fault','reused','visible_count']),
+                observed_positions=forecast_arrays[0],observed_visible=forecast_arrays[1],
+                gst_forecasts=forecast_arrays[2],gst_forecast_valid=forecast_arrays[3],
+                cv_forecasts=forecast_arrays[4],cv_forecast_valid=forecast_arrays[5],
+                policy_latents=latents,command_samples=commands,command_reasons=reasons,
                 command_columns=np.asarray(['time','requested_v','requested_w','sent_v','sent_w',
                                             'measured_v','measured_w','blocked']),
                 substeps_per_policy_step=np.asarray(world.substeps,dtype=np.int32),

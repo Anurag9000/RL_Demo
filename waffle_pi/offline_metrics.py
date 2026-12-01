@@ -67,6 +67,39 @@ def score_policy_actions(data, episode_steps, action_contract, transport_contrac
             'post_collision_stop_substeps':int(collision.sum()),'verified':True}
 
 
+def score_policy_observations(data, robot_times, humans):
+    required={'observation_samples','observation_columns','observed_positions','observed_visible',
+              'gst_forecasts','gst_forecast_valid','cv_forecasts','cv_forecast_valid'}
+    if set(data)!=required:
+        raise ValueError('incomplete policy observation trace')
+    samples=np.asarray(data['observation_samples'],dtype=np.float64)
+    positions=np.asarray(data['observed_positions'],dtype=np.float64)
+    visible=np.asarray(data['observed_visible'])
+    gst=np.asarray(data['gst_forecasts'],dtype=np.float64)
+    cv=np.asarray(data['cv_forecasts'],dtype=np.float64)
+    gv=np.asarray(data['gst_forecast_valid'])
+    cvv=np.asarray(data['cv_forecast_valid'])
+    steps=len(robot_times)-1;slots=humans.shape[1]
+    columns=['decision_time','detection_time','stamp_valid','fault','reused','visible_count']
+    if (samples.shape!=(steps,6) or data['observation_columns'].tolist()!=columns
+            or positions.shape!=(steps,slots,2) or visible.shape!=(steps,slots)
+            or gst.shape!=(steps,slots,5,2) or cv.shape!=(steps,slots,5,2)
+            or gv.shape!=(steps,slots) or cvv.shape!=(steps,slots)
+            or not all(np.isfinite(x).all() for x in (samples,positions,gst,cv))
+            or not np.all(np.isin(samples[:,2:5],[0.,1.]))
+            or not np.allclose(samples[:,0],robot_times[:-1],rtol=0.,atol=1e-6)
+            or not np.array_equal(samples[:,5],visible.astype(bool).sum(axis=1))
+            or np.any(samples[:,3]*samples[:,4])):
+        raise ValueError('invalid policy observation trace')
+    usable=(samples[:,2]==1)&(samples[:,3]==0)
+    age=samples[usable,0]-samples[usable,1]
+    return {'decision_steps':steps,'fault_frames':int(samples[:,3].sum()),
+            'reused_frames':int(samples[:,4].sum()),'usable_timestamp_frames':int(usable.sum()),
+            'mean_age_s':float(age.mean()) if len(age) else None,
+            'max_age_s':float(age.max()) if len(age) else None,
+            'future_timestamp_frames':int((age < -1e-6).sum()),'verified':True}
+
+
 def score_trace_file(path):
     """Recompute paper ITR/SD without calling the online metric implementation."""
     path=Path(path)
@@ -86,6 +119,7 @@ def score_trace_file(path):
         online_sd_valid=bool(trace['online_sd_valid']) if 'online_sd_valid' in trace else None
         online_sd=float(trace['online_sd_m']) if online_sd_valid else None
         action_data={k:np.asarray(trace[k]) for k in ('policy_latents','command_samples','command_reasons','command_columns','substeps_per_policy_step','action_limits','first_failure_valid','first_failure_time') if k in trace}
+        observation_data={k:np.asarray(trace[k]) for k in ('observation_samples','observation_columns','observed_positions','observed_visible','gst_forecasts','gst_forecast_valid','cv_forecasts','cv_forecast_valid') if k in trace}
     mode=metadata.get('waffle_paper_policy_only')
     tracking=metadata.get('waffle_tracking_contract') or None
     action=metadata.get('waffle_action_contract') or None
@@ -139,6 +173,10 @@ def score_trace_file(path):
             social_distance_sum+=float(np.min(current_separation))
             event_count+=1
     action_check=score_policy_actions(action_data,episode_steps,action,transport) if action_data else None
+    observation_check=score_policy_observations(observation_data,robot_times,humans) if observation_data else None
+    if observation_check is not None:
+        from .forecast_age import compare_time_alignment
+        observation_check['forecast_age_comparison']=compare_time_alignment(observation_data,humans,policy_dt)
     result=dict(path=str(path),scenario_id=str(metadata.get('scenario_id','')),
         scenario_index=int(metadata.get('scenario_index',-1)),split=str(metadata.get('split','')),
         seed=int(metadata.get('seed',-1)),
@@ -153,7 +191,7 @@ def score_trace_file(path):
         intrusion_steps=event_count,itr=event_count/episode_steps,
         sd_sum_m=social_distance_sum,sd_count=event_count,
         sd_m=social_distance_sum/event_count if event_count else None,
-        online_itr=online_itr,online_sd_m=online_sd,policy_action_trace=action_check)
+        online_itr=online_itr,online_sd_m=online_sd,policy_action_trace=action_check,policy_observation_trace=observation_check)
     if online_itr is not None:
         result['online_parity']=(abs(result['itr']-online_itr)<=1e-12 and
             ((online_sd is None and result['sd_m'] is None) or

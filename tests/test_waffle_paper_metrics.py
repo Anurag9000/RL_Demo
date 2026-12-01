@@ -33,6 +33,23 @@ class PaperMetrics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'post-collision stop'):
             score_policy_actions(bad,1,'signed_tanh_v1')
 
+    def test_policy_observation_age_and_alignment(self):
+        from waffle_pi.offline_metrics import score_policy_observations
+        data=dict(observation_samples=np.asarray([[1.,.9,1.,0.,0.,1.],[1.25,.9,1.,0.,1.,1.]]),
+            observation_columns=np.asarray(['decision_time','detection_time','stamp_valid','fault','reused','visible_count']),
+            observed_positions=np.zeros((2,1,2)),observed_visible=np.ones((2,1),dtype=bool),
+            gst_forecasts=np.zeros((2,1,5,2)),gst_forecast_valid=np.ones((2,1),dtype=bool),
+            cv_forecasts=np.zeros((2,1,5,2)),cv_forecast_valid=np.ones((2,1),dtype=bool))
+        times=np.asarray([1.,1.25,1.5]);humans=np.zeros((6,1,2))
+        result=score_policy_observations(data,times,humans)
+        self.assertEqual(result['reused_frames'],1)
+        self.assertAlmostEqual(result['mean_age_s'],.225)
+        self.assertAlmostEqual(result['max_age_s'],.35)
+        bad=dict(data,observation_samples=data['observation_samples'].copy())
+        bad['observation_samples'][1,0]=1.3
+        with self.assertRaisesRegex(ValueError,'invalid policy observation trace'):
+            score_policy_observations(bad,times,humans)
+
     def test_json_publish_does_not_overwrite_or_expose_partial_output(self):
         from waffle_pi.offline_metrics import publish_json
         with tempfile.TemporaryDirectory() as root:

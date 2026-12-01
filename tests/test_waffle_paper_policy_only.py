@@ -73,6 +73,7 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 truth_human_trace=np.zeros((6,1,2)),truth_time_trace=np.arange(6)*.25,
                 steps=1,substeps=1,radius=np.array([.3]),truth_human_ids=np.array([0]),obstacle_policy=False,
                 policy_latents=[np.array([-.5,.2])],commands=[(.25,-.04,.1,-.04,.1,-.03,.08,False,'policy_only')],first_failure=None,
+                observation_samples=[(0.,0.,True,False,False,1)],
                 forecasts=[(np.zeros((1,2)),np.array([True]),np.zeros((1,5,2)),
                             np.array([True]),np.zeros((1,5,2)),np.array([True]))])
             env=GazeboVecEnv.__new__(GazeboVecEnv)
@@ -89,6 +90,8 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 np.testing.assert_allclose(data['policy_latents'],[[-.5,.2]])
                 np.testing.assert_allclose(data['command_samples'][0,1:7],[-.04,.1,-.04,.1,-.03,.08])
                 self.assertEqual(data['command_reasons'].tolist(),['policy_only'])
+                self.assertEqual(data['observation_samples'].shape,(1,6))
+                self.assertEqual(data['gst_forecasts'].shape,(1,1,5,2))
             score=json.loads(trace.with_suffix('.forecast.json').read_text())
             self.assertEqual(score['paired_forecasts'],1)
             self.assertEqual(score['gst_ade_sum_m'],0.)
