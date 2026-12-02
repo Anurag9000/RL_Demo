@@ -123,7 +123,7 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             env=GazeboVecEnv.__new__(GazeboVecEnv)
             env.worlds=[world];env.eval_trace_dir=Path(tmp)
             env.cfg=SimpleNamespace(robot=SimpleNamespace(radius=.25),env=SimpleNamespace(time_step=.25),waffle_limits=SimpleNamespace(max_linear=.1,max_angular=.5))
-            env.args=SimpleNamespace(waffle_scene_split='validation',seed=7,waffle_paper_policy_only=True,waffle_tracking_contract='nearest_v1')
+            env.args=SimpleNamespace(waffle_scene_split='validation',seed=7,waffle_paper_policy_only=True,waffle_tracking_contract='nearest_v1',waffle_reward_contract='paper_eq3_timeout_v2')
             env.eval_hashes={key:'fixture' for key in ('profile_sha256','checkpoint_sha256',
                 'checkpoint_manifest_sha256','detector_sha256','model_sdf_sha256','worker_sha256')}
             env._save_eval_trace(0,0,'case',1,{'paper_sd_m':None,'outcome':2,'paper_itr':0.})
@@ -132,6 +132,7 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 self.assertTrue(data['waffle_paper_policy_only'].item())
                 self.assertEqual(data['checkpoint_manifest_sha256'].item(),'fixture')
                 self.assertEqual(data['waffle_tracking_contract'].item(),'nearest_v1')
+                self.assertEqual(data['waffle_reward_contract'].item(),'paper_eq3_timeout_v2')
                 np.testing.assert_allclose(data['policy_latents'],[[-.5,.2]])
                 np.testing.assert_allclose(data['command_samples'][0,1:7],[-.04,.1,-.04,.1,-.03,.08])
                 self.assertEqual(data['command_reasons'].tolist(),['policy_only'])

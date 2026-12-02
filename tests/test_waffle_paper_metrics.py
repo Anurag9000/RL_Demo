@@ -164,6 +164,17 @@ class PaperMetrics(unittest.TestCase):
             np.savez_compressed(root/'intrusion.npz',**base_intrude)
             with self.assertRaisesRegex(RuntimeError,'tracking contract'):
                 verify_trace_contract(score_trace_directory(root),True,'other_v1')
+            base_intrude['waffle_reward_contract']=np.asarray('paper_eq3_timeout_v2')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            with self.assertRaisesRegex(ValueError,'mixed trace provenance for waffle_reward_contract'):
+                score_trace_directory(root)
+            base['waffle_reward_contract']=np.asarray('paper_eq3_timeout_v2')
+            np.savez_compressed(root/'clear.npz',human_positions=humans_clear,online_itr=np.asarray(0.),**base)
+            verify_trace_contract(score_trace_directory(root),True,'nearest_v1',reward_contract='paper_eq3_timeout_v2')
+            with self.assertRaisesRegex(RuntimeError,'reward contract'):
+                verify_trace_contract(score_trace_directory(root),True,'nearest_v1',reward_contract='old')
+            base.pop('waffle_reward_contract');base_intrude.pop('waffle_reward_contract')
+            np.savez_compressed(root/'clear.npz',human_positions=humans_clear,online_itr=np.asarray(0.),**base)
             base_intrude['checkpoint_manifest_sha256']=np.asarray('other manifest')
             np.savez_compressed(root/'intrusion.npz',**base_intrude)
             with self.assertRaisesRegex(ValueError,'mixed trace provenance for checkpoint_manifest_sha256'):

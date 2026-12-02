@@ -114,13 +114,14 @@ def score_trace_file(path):
         future_steps=int(trace['future_steps'])
         episode_steps=int(trace['episode_steps'])
         policy_dt=float(trace['policy_dt'])
-        metadata={k:trace[k].item() for k in ('scenario_id','scenario_index','split','seed','lane','episode_number','profile_sha256','checkpoint_sha256','checkpoint_manifest_sha256','detector_sha256','model_sdf_sha256','worker_sha256','waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract') if k in trace}
+        metadata={k:trace[k].item() for k in ('scenario_id','scenario_index','split','seed','lane','episode_number','profile_sha256','checkpoint_sha256','checkpoint_manifest_sha256','detector_sha256','model_sdf_sha256','worker_sha256','waffle_paper_policy_only','waffle_reward_contract','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract') if k in trace}
         online_itr=float(trace['online_itr']) if 'online_itr' in trace else None
         online_sd_valid=bool(trace['online_sd_valid']) if 'online_sd_valid' in trace else None
         online_sd=float(trace['online_sd_m']) if online_sd_valid else None
         action_data={k:np.asarray(trace[k]) for k in ('policy_latents','command_samples','command_reasons','command_columns','substeps_per_policy_step','action_limits','first_failure_valid','first_failure_time') if k in trace}
         observation_data={k:np.asarray(trace[k]) for k in ('observation_samples','observation_columns','observed_positions','observed_visible','gst_forecasts','gst_forecast_valid','cv_forecasts','cv_forecast_valid') if k in trace}
     mode=metadata.get('waffle_paper_policy_only')
+    reward_contract=metadata.get('waffle_reward_contract') or None
     tracking=metadata.get('waffle_tracking_contract') or None
     action=metadata.get('waffle_action_contract') or None
     transport=metadata.get('waffle_transport_contract') or None
@@ -136,6 +137,8 @@ def score_trace_file(path):
         raise ValueError(f'{path}: invalid transport contract')
     if action is not None and not isinstance(action,str):
         raise ValueError(f'{path}: invalid action contract')
+    if reward_contract is not None and not isinstance(reward_contract,str):
+        raise ValueError(f'{path}: invalid reward contract')
     if tracking is not None and not isinstance(tracking,str):
         raise ValueError(f'{path}: invalid tracking contract')
     if robot.ndim!=2 or robot.shape[1]!=2 or not np.isfinite(robot).all():
@@ -186,7 +189,7 @@ def score_trace_file(path):
         detector_sha256=str(metadata.get('detector_sha256','')),
         model_sdf_sha256=str(metadata.get('model_sdf_sha256','')),
         worker_sha256=str(metadata.get('worker_sha256','')),waffle_paper_policy_only=mode,
-        waffle_tracking_contract=tracking,waffle_action_contract=action,waffle_transport_contract=transport,waffle_attention_contract=attention,waffle_observation_contract=observation,episode_steps=episode_steps,
+        waffle_reward_contract=reward_contract,waffle_tracking_contract=tracking,waffle_action_contract=action,waffle_transport_contract=transport,waffle_attention_contract=attention,waffle_observation_contract=observation,episode_steps=episode_steps,
         human_ids=human_ids.tolist(),robot_time_start=float(robot_times[0]),
         robot_time_end=float(robot_times[-1]),human_time_end=float(human_times[-1]),
         intrusion_steps=event_count,itr=event_count/episode_steps,
@@ -207,7 +210,7 @@ def score_trace_directory(directory):
     episodes=[score_trace_file(p) for p in files]
     for key in ('split','seed','profile_sha256','checkpoint_sha256','checkpoint_manifest_sha256',
                 'detector_sha256','model_sdf_sha256','worker_sha256',
-                'waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract'):
+                'waffle_paper_policy_only','waffle_reward_contract','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract'):
         if len({episode[key] for episode in episodes})!=1:
             raise ValueError(f'mixed trace provenance for {key} in {directory}')
     events=sum(x['intrusion_steps'] for x in episodes)
@@ -219,10 +222,12 @@ def score_trace_directory(directory):
         all_online_parity=all(x.get('online_parity',False) for x in episodes))
 
 
-def verify_trace_contract(offline, policy_only, tracking_contract, action_contract=None, transport_contract=None, attention_contract=None, observation_contract=None):
+def verify_trace_contract(offline, policy_only, tracking_contract, action_contract=None, transport_contract=None, attention_contract=None, observation_contract=None, reward_contract=None):
     for episode in offline['episodes']:
         if episode['waffle_paper_policy_only'] is not policy_only:
             raise RuntimeError('Saved trace policy-only mode differs from evaluation')
+        if episode['waffle_reward_contract'] != reward_contract:
+            raise RuntimeError('Saved trace reward contract differs from evaluation')
         if episode['waffle_tracking_contract'] != tracking_contract:
             raise RuntimeError('Saved trace tracking contract differs from evaluation')
         if episode['waffle_action_contract'] != action_contract:

@@ -712,6 +712,7 @@ class GazeboVecEnv(VecEnv):
                 scenario_id=np.asarray(scenario_id),lane=np.asarray(lane,dtype=np.int32),episode_number=np.asarray(episode_number,dtype=np.int32),
                 split=np.asarray(self.args.waffle_scene_split),seed=np.asarray(self.args.seed,dtype=np.int64),
                 waffle_paper_policy_only=np.asarray(bool(getattr(self.args,'waffle_paper_policy_only',False)),dtype=np.bool_),
+                waffle_reward_contract=np.asarray(getattr(self.args,'waffle_reward_contract',None) or ''),
                 waffle_tracking_contract=np.asarray(getattr(self.args,'waffle_tracking_contract','')),
                 waffle_action_contract=np.asarray(getattr(self.args,'waffle_action_contract','')),
                 waffle_attention_contract=np.asarray(getattr(self.args,'waffle_attention_contract','')),
