@@ -255,5 +255,8 @@ class VecPretextNormalize(VecEnvWrapper):
 
         self.last_pos = human_pos.detach()
         self.step_counter = self.step_counter + 1
+        if (getattr(self.config.args,'waffle_paper_policy_only',False) and
+                getattr(self.config.args,'waffle_eval_episodes',0)):
+            self.venv.record_policy_observations(obs)
 
         return obs, rews

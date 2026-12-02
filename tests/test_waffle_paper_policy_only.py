@@ -32,7 +32,7 @@ class PaperPolicyOnlyTests(unittest.TestCase):
         wrapper.predict=lambda trajectory, mask: (torch.zeros(2,1,5,2), torch.ones(2,1,1,dtype=torch.bool))
         obs={'robot_node':torch.zeros(2,1,7), 'spatial_edges':torch.zeros(2,1,12), 'temporal_edges':torch.zeros(2,1,2), 'visible_masks':torch.ones(2,1,dtype=torch.bool), 'detected_human_num':torch.ones(2,1)}
         wrapper.config.args.waffle_eval_episodes=2
-        wrapper.venv=SimpleNamespace(record_forecasts=lambda *args:None)
+        wrapper.venv=SimpleNamespace(record_forecasts=lambda *args:None,record_policy_observations=lambda *args:None)
         _, reward=wrapper.process_obs_rew(obs, np.array([False,True]), torch.tensor([[1.],[-20.]]))
         torch.testing.assert_close(reward, torch.tensor([[-9.],[-20.]]))
         torch.testing.assert_close(wrapper.last_reward_terms['base'],torch.tensor([1.,-20.]))
@@ -78,6 +78,7 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 steps=1,substeps=1,radius=np.array([.3]),truth_human_ids=np.array([0]),obstacle_policy=False,
                 policy_latents=[np.array([-.5,.2])],commands=[(.25,-.04,.1,-.04,.1,-.03,.08,False,'policy_only')],first_failure=None,
                 observation_samples=[(0.,0.,True,False,False,1)],
+                policy_observations=[(np.zeros((1,7)),np.zeros((1,2)),np.zeros((1,12)),np.ones(1,bool),np.ones(1),True)],
                 forecasts=[(np.zeros((1,2)),np.array([True]),np.zeros((1,5,2)),
                             np.array([True]),np.zeros((1,5,2)),np.array([True]))])
             env=GazeboVecEnv.__new__(GazeboVecEnv)
@@ -96,6 +97,8 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 self.assertEqual(data['command_reasons'].tolist(),['policy_only'])
                 self.assertEqual(data['observation_samples'].shape,(1,6))
                 self.assertEqual(data['gst_forecasts'].shape,(1,1,5,2))
+                self.assertEqual(data['actor_spatial_edges'].shape,(1,1,12))
+                self.assertTrue(data['actor_recurrent_reset'][0])
             score=json.loads(trace.with_suffix('.forecast.json').read_text())
             self.assertEqual(score['paired_forecasts'],1)
             self.assertEqual(score['gst_ade_sum_m'],0.)

@@ -99,6 +99,7 @@ class PerWorld:
         self.commands=[]
         self.policy_latents=[]
         self.observation_samples=[]
+        self.policy_observations=[]
         self.forecasts=[]
         self.episode_terms={}
         self.detection_overflows=0
@@ -641,6 +642,14 @@ class GazeboVecEnv(VecEnv):
             if not self.eval_finished[i]:
                 w.forecasts.append(tuple(x[i].copy() for x in arrays))
 
+    def record_policy_observations(self, obs):
+        keys=('robot_node','temporal_edges','spatial_edges','visible_masks','detected_human_num')
+        arrays=[obs[k].detach().cpu().numpy() for k in keys]
+        resets=self.policy_reset.detach().cpu().numpy()
+        for i,w in enumerate(self.worlds):
+            if not self.eval_finished[i]:
+                w.policy_observations.append(tuple(x[i].copy() for x in arrays)+(bool(resets[i]),))
+
     def _save_eval_trace(self,lane,scenario_index,scenario_id,episode_number,metrics):
         world=self.worlds[lane]
         robot=np.asarray(world.truth_robot_trace,dtype=np.float32)
@@ -666,8 +675,14 @@ class GazeboVecEnv(VecEnv):
             if observations.shape!=(world.steps,6) or len(world.forecasts)!=world.steps:
                 raise RuntimeError('policy-only observation trace is incomplete')
             forecast_arrays=[np.stack(items) for items in zip(*world.forecasts)]
+            if len(world.policy_observations)!=world.steps:
+                raise RuntimeError('policy actor observation trace is incomplete')
+            actor_arrays=[np.stack(items) for items in zip(*world.policy_observations)]
             failure=world.first_failure
-            command_trace=dict(observation_samples=observations,
+            command_trace=dict(actor_robot_node=actor_arrays[0],actor_temporal_edges=actor_arrays[1],
+                actor_spatial_edges=actor_arrays[2],actor_visible_masks=actor_arrays[3],
+                actor_detected_human_num=actor_arrays[4],actor_recurrent_reset=actor_arrays[5],
+                observation_samples=observations,
                 observation_columns=np.asarray(['decision_time','detection_time','stamp_valid','fault','reused','visible_count']),
                 observed_positions=forecast_arrays[0],observed_visible=forecast_arrays[1],
                 gst_forecasts=forecast_arrays[2],gst_forecast_valid=forecast_arrays[3],
