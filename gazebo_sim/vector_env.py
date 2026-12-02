@@ -455,6 +455,9 @@ class PerWorld:
         success=dist<self.cfg.robot.radius and not collision
         timeout=self.steps>=round(self.cfg.env.time_limit/self.cfg.env.time_step) and not collision and not success
         outcome=2 if collision else 1 if success else 3 if timeout else 0
+        # Episode diagnostics count observations used for actions, not the
+        # just-computed next observation (which is unused after termination).
+        decision_counts=(self.observation_faults,self.observation_reuses,self.detection_overflows)
         # Capture the actual transition observation before the evaluation-only
         # social-metric lookahead advances the world beyond the episode.
         obs=self.observe() if getattr(self.args,'waffle_paper_policy_only',False) else None
@@ -494,9 +497,9 @@ class PerWorld:
         metrics=dict(outcome=outcome,**paper,intervened=intervened,last_clearance=clearance,last_static_clearance=wall,
                      last_worker_contact=contact,last_worker_tilt=tilt,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
                      last_goal_distance=before,last_goal_distance_after=dist,last_path=path,last_turn=turn,
-                     last_observation_fault_frames=self.observation_faults,
-                     last_observation_reuse_frames=self.observation_reuses,
-                     last_detection_overflow_frames=self.detection_overflows)
+                     last_observation_fault_frames=decision_counts[0],
+                     last_observation_reuse_frames=decision_counts[1],
+                     last_detection_overflow_frames=decision_counts[2])
         if self.obstacle_policy:
             self.episode_reward+=reward
             self.episode_gate_steps+=int(intervened)

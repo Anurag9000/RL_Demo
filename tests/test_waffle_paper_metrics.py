@@ -50,6 +50,17 @@ class PaperMetrics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'invalid policy observation trace'):
             score_policy_observations(bad,times,humans)
 
+    def test_decision_observation_counts_must_match_trace(self):
+        from waffle_pi.offline_metrics import verify_policy_observation_counts
+        episode={'scenario_id':'case','observation_fault_frames':1,'observation_reuse_frames':2}
+        trace={'scenario_id':'case','policy_observation_trace':{'verified':True,'fault_frames':1,'reused_frames':2}}
+        verify_policy_observation_counts([episode],{'episodes':[trace]})
+        for key in ('observation_fault_frames','observation_reuse_frames'):
+            with self.assertRaisesRegex(RuntimeError,'Observation count disagrees'):
+                verify_policy_observation_counts([{**episode,key:99}],{'episodes':[trace]})
+        with self.assertRaisesRegex(RuntimeError,'scenario IDs'):
+            verify_policy_observation_counts([{**episode,'scenario_id':'different'}],{'episodes':[trace]})
+
     def test_json_publish_does_not_overwrite_or_expose_partial_output(self):
         from waffle_pi.offline_metrics import publish_json
         with tempfile.TemporaryDirectory() as root:

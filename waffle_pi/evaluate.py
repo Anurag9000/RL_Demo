@@ -246,7 +246,7 @@ def run(args):
                 result['paper_sd_intrusion_steps']=pooled['paper_intrusion_steps']
                 result['mean_paper_sd_m']=pooled['paper_sd_m']
                 result['paper_metric_definition']='ITR is the unweighted mean across episodes of each episode fraction whose robot center intrudes into any human ground-truth position from t+1 through t+5; SD is the pooled mean current-time closest-human center distance over intrusion timesteps.'
-                from .offline_metrics import score_trace_directory,verify_and_apply_offline_metrics,verify_trace_contract
+                from .offline_metrics import score_trace_directory,verify_and_apply_offline_metrics,verify_trace_contract,verify_policy_observation_counts
                 trace_dir=env.venv.eval_trace_dir
                 offline=score_trace_directory(trace_dir)
                 manifest_sha=env.venv.eval_hashes['checkpoint_manifest_sha256']
@@ -267,6 +267,7 @@ def run(args):
                     result['policy_action_trace_verified']=True
                     if any(not e['policy_observation_trace'] or not e['policy_observation_trace']['verified'] for e in offline['episodes']):
                         raise RuntimeError('Missing verified policy observation trace')
+                    verify_policy_observation_counts(episode_metrics,offline)
                     result['policy_observation_trace_verified']=True
                     result['observation_age_s']=[dict(scenario_id=e['scenario_id'],**e['policy_observation_trace']) for e in offline['episodes']]
                     result['forecast_age_comparison_definition']='Diagnostic only: match visible tracks to same-tick world truth, compare raw GST with time-shifted GST using linear interpolation and constant-velocity extrapolation beyond its horizon; localization error is included.'

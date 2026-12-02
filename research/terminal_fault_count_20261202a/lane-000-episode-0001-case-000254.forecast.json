@@ -1,0 +1,1 @@
+{"truth_samples": 20, "visible_tracks": 20, "matched_tracks": 20, "slot_identity_switches": 0, "matched_gst_forecasts": 12, "paired_forecasts": 12, "gst_ade_sum_m": 2.3117590472102165, "gst_fde_sum_m": 3.675118312239647, "cv_ade_sum_m": 2.3609646782279015, "cv_fde_sum_m": 3.8783484995365143, "persistence_ade_sum_m": 5.36661820858717, "persistence_fde_sum_m": 8.496832728385925}

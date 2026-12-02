@@ -240,6 +240,28 @@ def verify_trace_contract(offline, policy_only, tracking_contract, action_contra
             raise RuntimeError('Saved trace observation contract differs from evaluation')
 
 
+
+def verify_policy_observation_counts(episode_metrics, offline):
+    """Match online fault/reuse counts to the saved decision observations."""
+    episodes=offline['episodes']
+    traces={row['scenario_id']:row for row in episodes}
+    if len(traces)!=len(episodes) or len(episodes)!=len(episode_metrics):
+        raise RuntimeError('Observation trace scenario counts differ')
+    seen=set()
+    for episode in episode_metrics:
+        scenario=episode.get('scenario_id')
+        if scenario not in traces or scenario in seen:
+            raise RuntimeError('Observation trace scenario IDs differ')
+        seen.add(scenario)
+        observation=traces[scenario].get('policy_observation_trace')
+        if not observation or not observation.get('verified'):
+            raise RuntimeError('Missing verified policy observation trace')
+        for reported,scored in (('observation_fault_frames','fault_frames'),
+                                ('observation_reuse_frames','reused_frames')):
+            if episode.get(reported)!=observation[scored]:
+                raise RuntimeError('Observation count disagrees with decision trace: '+reported)
+
+
 def verify_and_apply_offline_metrics(episode_metrics, offline, online_aggregate, atol=1e-6):
     """Check float32 online aggregates against traces, then publish trace scores."""
     if len(episode_metrics)!=offline['trace_count'] or len(offline['episodes'])!=len(episode_metrics):

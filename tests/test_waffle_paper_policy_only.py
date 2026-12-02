@@ -99,12 +99,19 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 self.assertAlmostEqual(world.worker.last_command[0],-.1*math.tanh(1.),places=6)
                 self.assertFalse(world.worker.last_command[2])
                 world.cfg.env.time_limit=.75
+                # Fail only the unused post-terminal observation. Its fault
+                # must not be attributed to any decision in this episode.
+                fault_count=world.observation_faults
+                def bad_scan(*args):raise ValueError('injected terminal scan failure')
+                world.detector.detect=bad_scan
                 before=np.linalg.norm(np.asarray(world.state['truth'][:2])-world.goal)
                 _, reward, done, metrics=world.step([1.,0.], [[0.,0.]])
                 after=np.linalg.norm(np.asarray(world.state['truth'][:2])-world.goal)
                 self.assertTrue(done)
                 self.assertEqual(metrics['outcome'],3)
                 self.assertAlmostEqual(reward,2*(before-after),places=6)
+                self.assertEqual(metrics['last_observation_fault_frames'],fault_count)
+                self.assertEqual(world.observation_faults,fault_count+1)
             finally:
                 world.close()
 
