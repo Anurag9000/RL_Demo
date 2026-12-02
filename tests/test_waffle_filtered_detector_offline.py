@@ -57,9 +57,30 @@ class FilteredDetectorTests(unittest.TestCase):
             obj.args.map_filtered_input=False;obj.last_stamp=None
             detector.DetectorNode.on_scan(obj,msg)
             self.assertEqual(len(published),1);self.assertEqual(engine.calls,1)
+            self.assertEqual(engine.resets,2)
             obj.args.map_filtered_input=True;obj.last_stamp=None;msg.ranges=[float('nan')]*360
             detector.DetectorNode.on_scan(obj,msg)
             self.assertEqual(len(published),1);self.assertEqual(engine.calls,2)
+            self.assertEqual(engine.resets,3)
+            # A completed but late inference is not an accepted detection;
+            # discard its temporal state without publishing a false result.
+            obj.last_stamp=None;msg.ranges=[1.]*360
+            with patch.object(detector.time,'monotonic',side_effect=[100.,111.]):
+                detector.DetectorNode.on_scan(obj,msg)
+            self.assertEqual(len(published),1);self.assertEqual(engine.calls,3)
+            self.assertEqual(engine.resets,4)
+            # A later valid frame may then start cleanly.
+            obj.last_stamp=None
+            detector.DetectorNode.on_scan(obj,msg)
+            self.assertEqual(len(published),2);self.assertEqual(engine.calls,4)
+            # If resetting the neural state itself fails, force recreation.
+            obj.last_stamp=None
+            with patch.object(engine,'reset',side_effect=RuntimeError('reset broke')):
+                with patch.object(detector.time,'monotonic',side_effect=[100.,111.]):
+                    detector.DetectorNode.on_scan(obj,msg)
+            self.assertIsNone(obj.detector);self.assertIsNone(obj.geometry)
+            self.assertEqual(len(published),2)
+            msg.ranges=[float('nan')]*360
             filter_obj=types.SimpleNamespace(grid=np.zeros((1,1)),get_logger=lambda:types.SimpleNamespace(warning=warnings.append))
             filtering.Filter.on_scan(filter_obj,msg)
             self.assertTrue(any('Raw scan has no usable returns' in w for w in warnings))

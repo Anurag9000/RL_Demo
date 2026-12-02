@@ -42,6 +42,7 @@ class DetectorNode(Node):
         self.geometry=geometry
 
     def on_scan(self,msg):
+        inference_started=False
         try:
             start=time.monotonic()
             stamp=msg.header.stamp.sec+msg.header.stamp.nanosec/1e9
@@ -74,6 +75,7 @@ class DetectorNode(Node):
                 self.detector.reset()
                 xy=np.empty((0,2),dtype=np.float32)
             else:
+                inference_started=True
                 xy=self.detector.detect(msg.ranges,msg.range_min,msg.range_max)
             if (time.monotonic()-start>self.args.deadline
                     or self.get_clock().now().nanoseconds/1e9-stamp>self.args.max_age):
@@ -87,6 +89,16 @@ class DetectorNode(Node):
                 out.poses.append(p)
             self.pub.publish(out)
         except Exception as exc:
+            # Inference can update DR-SPAAM's temporal memory before throwing,
+            # or complete too late to publish. Never carry that unobserved or
+            # partially updated state into the next accepted detection.
+            if inference_started and self.detector is not None:
+                try:
+                    self.detector.reset()
+                except Exception as reset_exc:
+                    # Recreate the engine on the next frame if reset failed.
+                    self.detector=self.geometry=None
+                    self.get_logger().warning('Detector reset failed: '+str(reset_exc))
             # Do not publish a false empty crowd on detector failure.
             self.get_logger().warning('Person detections unavailable: '+str(exc))
 
