@@ -29,6 +29,11 @@ def main():
 	if algo_args.waffle_init_cartesian and (not algo_args.resume or not algo_args.waffle_native_action or algo_args.waffle_eval_episodes):
 		raise ValueError('Cartesian initialization is a native training-only transfer option')
 
+	if algo_args.waffle_init_native_transfer and (not algo_args.resume or not algo_args.waffle_native_action
+			or not algo_args.waffle_paper_policy_only or algo_args.waffle_init_cartesian
+			or algo_args.continue_state or algo_args.waffle_eval_episodes):
+		raise ValueError('Native transfer requires weights-only policy-only training and a new optimizer')
+
 	if algo_args.waffle_eval_episodes:
 		from waffle_pi.evaluate import run
 		return run(algo_args)
@@ -181,10 +186,23 @@ def main():
 		if algo_args.resume:
 			load_path = algo_args.load_path
 			from waffle_pi.checkpoints import check_gst_identity,load_weights
-			from waffle_pi.native import check_checkpoint,profile_contract
+			from waffle_pi.native import check_checkpoint,profile_contract,check_native_transfer
 			native_resume=algo_args.waffle_native_action and not algo_args.waffle_init_cartesian
 			manifest=check_checkpoint(load_path,native_resume,
-				profile_contract(algo_args) if native_resume else None)
+				profile_contract(algo_args) if native_resume and not algo_args.waffle_init_native_transfer else None)
+			if algo_args.waffle_init_native_transfer:
+				check_native_transfer(manifest,algo_args)
+				import hashlib
+				from pathlib import Path
+				source=Path(load_path).resolve()
+				source_manifest=source.parent.parent/'run_args.json'
+				algo_args.waffle_transfer_source=dict(checkpoint=str(source),
+					checkpoint_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+					manifest_sha256=hashlib.sha256(source_manifest.read_bytes()).hexdigest(),
+					mode='weights_only_new_optimizer')
+				if rank==0:
+					with open(os.path.join(algo_args.output_dir,'run_args.json'),'w') as handle:
+						json.dump(dict(vars(algo_args),world_size=world),handle,indent=2)
 			if native_resume:
 				check_gst_identity(manifest.get('waffle_gst_identity'),getattr(algo_args,'waffle_gst_identity',None))
 			weights = load_weights(load_path,'cpu')

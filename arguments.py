@@ -255,6 +255,8 @@ def get_args(argv=None):
     parser.add_argument('--waffle-forecast-mode', choices=('gst','persistence','constant_velocity'), default='gst')
     parser.add_argument('--waffle-init-cartesian', action='store_true',
                         help='Transfer compatible checkpoint layers and reset native action head')
+    parser.add_argument('--waffle-init-native-transfer', action='store_true',
+                        help='Start a fresh optimizer from compatible native policy weights under a new policy-only contract')
     parser.add_argument('--waffle-angular-speed', type=float, default=1.82)
     parser.add_argument('--waffle-safety-calibration', default=None,
                         help='Measured safety gate JSON; simulation uses its clearance parameters')

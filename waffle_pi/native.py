@@ -60,6 +60,23 @@ def check_checkpoint(path,native,expected=None):
     return data
 
 
+def check_native_transfer(manifest,args):
+    # This is weights-only initialization, never optimizer continuation.
+    if not manifest.get('waffle_native_action') or not manifest.get('waffle_paper_policy_only'):
+        raise ValueError('Native transfer requires a policy-only native checkpoint')
+    if manifest.get('waffle_action_contract')!='signed_tanh_v1' or getattr(args,'waffle_action_contract',None)!='signed_tanh_v1':
+        raise ValueError('Native transfer requires matching signed action semantics')
+    if manifest.get('waffle_forecast_mode','gst')!='gst' or getattr(args,'waffle_forecast_mode','gst')!='gst':
+        raise ValueError('Native transfer requires GST forecasts')
+    if not manifest.get('waffle_gst_identity') or manifest['waffle_gst_identity']!=getattr(args,'waffle_gst_identity',None):
+        raise ValueError('Native transfer requires the same identified GST predictor')
+    for key in ('use_self_attn','use_hr_attn'):
+        if key not in manifest or manifest[key]!=getattr(args,key,None):
+            raise ValueError('Native transfer policy architecture mismatch: '+key)
+    if manifest.get('waffle_obstacle_policy',False) or getattr(args,'waffle_obstacle_policy',False):
+        raise ValueError('Native transfer requires the original policy input architecture')
+
+
 def safety_parameters(path,radius):
     defaults=dict(footprint=radius,sensor_offset=.064,margin=.15,latency=.5,braking=.3)
     if path:
