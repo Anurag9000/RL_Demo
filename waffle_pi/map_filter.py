@@ -45,18 +45,30 @@ class Filter(Node):
         self.pub=self.create_publisher(LaserScan,'/crowdnav/scan_filtered',qos_profile_sensor_data)
 
     def on_map(self,msg):
+        # Never keep a stale map after a bad update: filtering against it may
+        # silently turn mapped walls into apparent pedestrian detections.
         self.grid=None
-        if not msg.header.frame_id or msg.info.resolution<=0 or msg.info.width<1 or msg.info.height<1:
-            return
-        grid=np.asarray(msg.data,dtype=np.int16).reshape(msg.info.height,msg.info.width)
-        occupied=grid>=65
-        distance=distance_transform_edt(~occupied)*msg.info.resolution if occupied.any() else np.full(grid.shape,np.inf)
-        p=msg.info.origin.position
-        self.map_frame=msg.header.frame_id
-        self.origin=np.array([p.x,p.y,p.z])
-        self.rot=rotation(msg.info.origin.orientation)
-        self.resolution=msg.info.resolution
-        self.grid,self.distance=grid,distance
+        try:
+            info=msg.info
+            if (not msg.header.frame_id or not math.isfinite(info.resolution)
+                    or info.resolution<=0 or info.width<1 or info.height<1):
+                raise ValueError('Invalid map header or dimensions')
+            grid=np.asarray(msg.data,dtype=np.int16)
+            if grid.size!=info.width*info.height or ((grid < -1)|(grid > 100)).any():
+                raise ValueError('Invalid occupancy grid data')
+            grid=grid.reshape(info.height,info.width)
+            p=info.origin.position
+            origin=np.array([p.x,p.y,p.z],dtype=float)
+            if not np.isfinite(origin).all():
+                raise ValueError('Invalid map origin')
+            rot=rotation(info.origin.orientation)
+            occupied=grid>=65
+            distance=distance_transform_edt(~occupied)*info.resolution if occupied.any() else np.full(grid.shape,np.inf)
+            self.map_frame=msg.header.frame_id
+            self.origin,self.rot,self.resolution=origin,rot,info.resolution
+            self.grid,self.distance=grid,distance
+        except (ValueError,TypeError,OverflowError) as exc:
+            self.get_logger().warning('Map unavailable: '+str(exc))
 
     def on_scan(self,msg):
         if self.grid is None:
