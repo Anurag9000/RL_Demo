@@ -48,6 +48,30 @@ class CheckpointConfig(unittest.TestCase):
         with self.assertRaises(pickle.UnpicklingError):
             NamespaceUnpickler(io.BytesIO(pickle.dumps(Path('.')))).load()
 
+    def test_numpy2_loads_legacy_numpy1_scalar_without_global_mutation(self):
+        import numpy as np
+        import torch
+        from waffle_pi.checkpoints import load_weights
+        if int(np.__version__.split('.')[0])<2:
+            self.skipTest('NumPy 2 compatibility path')
+        scalar=np._core.multiarray.scalar
+        original_module=scalar.__module__
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'legacy.pt'
+            try:
+                # Reproduce a checkpoint serialized with NumPy 1's module name.
+                scalar.__module__='numpy.core.multiarray'
+                torch.save({'value':np.float64(.375)},path)
+            finally:
+                scalar.__module__=original_module
+            loaded=load_weights(path,'cpu',gst_metadata=True)
+            self.assertAlmostEqual(float(loaded['value']),.375)
+            self.assertEqual(scalar.__module__,original_module)
+            # GST metadata mode still uses restricted loading.
+            torch.save({'not_allowed':Path('untrusted')},path)
+            with self.assertRaises(pickle.UnpicklingError):
+                load_weights(path,'cpu',gst_metadata=True)
+
     def test_gst_scalar_metadata(self):
         import numpy as np
         import torch

@@ -1,0 +1,56 @@
+{
+  "schema": "waffle_offline_component_timing_v1",
+  "device": "cuda:0",
+  "cpu_model": "13th Gen Intel(R) Core(TM) i7-13650HX",
+  "device_name": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "torch_version": "2.5.1+cu121",
+  "numpy_version": "2.5.4",
+  "opencv_version": "5.1.0",
+  "cuda_runtime": "12.1",
+  "peak_cuda_allocated_bytes": 63803904,
+  "threads": 1,
+  "warmup": 10,
+  "samples": 50,
+  "checkpoint_sha256": "5ccd06542d25fadb4a3064ef37b555d03718672f398cecb402f3b3d0e2b2490a",
+  "manifest_sha256": "1363278415d7f7c4aaf7750335dea15651fe6a983967e65a824ec460a1a531b9",
+  "detector_sha256": "1b62e50d9bcb954975bda28610e09921e8bde94216b0a291a704a579690b6324",
+  "gst_identity": {
+    "args_sha256": "bd979d84b241dbb4db1f3e0b8457940ea7cd92fc1369e1f42ccabc22bb35ff1e",
+    "weights_sha256": "0f176bd724fdd3b16faeff02efdba43321e3a00719b277f05683711ad42657f2"
+  },
+  "trace_sha256": "daa794967d0f907efe27135dc132f24e1fa625429288f4ff5871c1401c0acb21",
+  "trace_checkpoint_sha256": "5ccd06542d25fadb4a3064ef37b555d03718672f398cecb402f3b3d0e2b2490a",
+  "trace_checkpoint_matches_tested_weights": true,
+  "detector_count_range": [
+    4,
+    4
+  ],
+  "sensor": "map-filtered simulated Gazebo scan sequence",
+  "scan_sequence_sha256": "1902e59b04655daea52ca7af8b4cd28589e171982ee6fc420295578192663416",
+  "actor_input": "saved Gazebo policy trace",
+  "caveat": "Sequential component microbenchmark with repeated scan sequence; no ROS, TF, live sensing, map filtering, tracker, network or motor transport.",
+  "detector": {
+    "median_ms": 9.613513000658713,
+    "p95_ms": 9.882728349111858,
+    "max_ms": 9.991131999413483,
+    "over_250ms": 0
+  },
+  "gst": {
+    "median_ms": 2.854743997886544,
+    "p95_ms": 3.009938900504494,
+    "max_ms": 3.0480670029646717,
+    "over_250ms": 0
+  },
+  "actor": {
+    "median_ms": 0.9314634990005288,
+    "p95_ms": 1.01326210424304,
+    "max_ms": 1.041288000124041,
+    "over_250ms": 0
+  },
+  "sequential_components": {
+    "median_ms": 13.422647502011387,
+    "p95_ms": 13.809775301706395,
+    "max_ms": 13.98558299842989,
+    "over_250ms": 0
+  }
+}

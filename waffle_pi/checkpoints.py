@@ -66,6 +66,15 @@ def load_weights(path,device,*,gst_metadata=False):
             version=tuple(map(int,torch.__version__.split('+')[0].split('.')[:2]))
             if version>=(2,6):
                 allowed.append((scalar,'numpy.core.multiarray.scalar'))
+            else:
+                # PyTorch 2.5 does not support (callable, qualified-name)
+                # aliases. Register a narrowly scoped forwarding function
+                # rather than changing NumPy globals or disabling safe load.
+                def legacy_numpy_scalar(*args):
+                    return scalar(*args)
+                legacy_numpy_scalar.__name__='scalar'
+                legacy_numpy_scalar.__module__='numpy.core.multiarray'
+                allowed.append(legacy_numpy_scalar)
         with torch.serialization.safe_globals(allowed):
             return torch.load(path,map_location=device,**kwargs)
     return torch.load(path,map_location=device,**kwargs)
