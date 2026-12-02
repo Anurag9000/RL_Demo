@@ -41,6 +41,14 @@ def validate_gazebo_profile(profile,measured=False):
     no_return_clear=g.get('sim_no_return_clear',False)
     if type(no_return_clear) is not bool or (measured and no_return_clear):
         raise ValueError('Simulated no-return handling requires an illustrative Gazebo profile')
+    map_filter=g.get('detector_map_filter')
+    if map_filter is not None:
+        if not isinstance(map_filter,dict) or set(map_filter)!={'resolution_m','threshold_m'}:
+            raise ValueError('Detector map filter requires resolution_m and threshold_m')
+        resolution,threshold=map_filter['resolution_m'],map_filter['threshold_m']
+        if (not all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in (resolution,threshold))
+                or not .01<=resolution<=.2 or not 0<=threshold<=.25 or measured):
+            raise ValueError('Simulated map filter requires bounded illustrative map parameters')
     if type(g.get('obstacle_policy',False)) is not bool:
         raise ValueError('obstacle_policy must be boolean')
     if no_return_clear and not g.get('worker_sha256'):

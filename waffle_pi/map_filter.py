@@ -29,16 +29,7 @@ def rotation(q):
                      [2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])
 
 
-def static_mask(points,grid,distance,origin,rot,resolution,threshold):
-    local=(points-origin)@rot
-    cell=np.floor(local[:,:2]/resolution).astype(np.int64)
-    x,y=cell.T
-    inside=(x>=0)&(x<grid.shape[1])&(y>=0)&(y<grid.shape[0])
-    result=np.zeros(len(points),bool)
-    xi,yi=x[inside],y[inside]
-    result[inside]=(grid[yi,xi]>=0)&(distance[yi,xi]<=threshold)
-    return result
-
+from .static_background import static_mask
 
 class Filter(Node):
     def __init__(self,threshold):

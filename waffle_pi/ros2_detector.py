@@ -29,6 +29,8 @@ class DetectorNode(Node):
             import hashlib
             from .fidelity import read_profile
             self.profile,_=read_profile(args.fidelity_profile)
+            if self.profile.get('gazebo',{}).get('detector_map_filter') is not None and not args.map_filtered_input:
+                raise ValueError('Checkpoint profile requires the checked map-filtered detector input')
             d=self.profile['detector']
             if hashlib.sha256(Path(args.weights).read_bytes()).hexdigest()!=d['weights_sha256'] or any(getattr(args,k)!=d[k] for k in ('model','stride','confidence','max_range')):
                 raise ValueError('Detector runtime differs from fidelity profile')

@@ -77,6 +77,12 @@ class PerWorld:
         self.goal=np.asarray(scenario['robot_goal'],np.float32)
         self.rectangles=scenario.get('rectangles_m',self.profile['scene']['rectangles_m'])
         self.static_rect=torch.as_tensor(self.rectangles,dtype=torch.float32).reshape(-1,4)
+        map_filter=self.g.get('detector_map_filter')
+        if map_filter is not None:
+            from waffle_pi.static_background import simulated_map
+            self.detector_static_map=simulated_map(self.cfg.sim.arena_size,self.rectangles,map_filter['resolution_m'])
+        else:
+            self.detector_static_map=None
         if self.obstacle_policy:
             self.static_route=StaticRoute(self.goal,self.rectangles,self.cfg.sim.arena_size,.49,self.cfg.robot.radius)
         self.episode_gate_steps=0
@@ -180,11 +186,18 @@ class PerWorld:
             self.scan=(raw,frame)
             try:
                 detector_start=time.perf_counter()
-                if self.g.get('sim_no_return_clear') and np.isposinf(raw).all():
+                detection_scan=raw
+                filtered=False
+                if self.detector_static_map is not None:
+                    from waffle_pi.static_background import filter_scan
+                    detection_scan=filter_scan(raw,frame,self.laser,self.detector_static_map,
+                                               self.g['detector_map_filter']['threshold_m'])
+                    filtered=True
+                if (filtered or self.g.get('sim_no_return_clear')) and np.isposinf(detection_scan).all():
                     self.detector.reset()
                     points=np.empty((0,2),dtype=np.float32)
                 else:
-                    points=self.detector.detect(raw,frame['min'],frame['max'])
+                    points=self.detector.detect(detection_scan,frame['min'],frame['max'])
                 self.timing['detector_s']+=time.perf_counter()-detector_start
                 x,y,heading=pose
                 c,s=math.cos(heading),math.sin(heading)
