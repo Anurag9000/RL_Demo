@@ -37,6 +37,12 @@ class PaperPolicyOnlyTests(unittest.TestCase):
         torch.testing.assert_close(reward, torch.tensor([[-9.],[-20.]]))
         torch.testing.assert_close(wrapper.last_reward_terms['base'],torch.tensor([1.,-20.]))
         torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([-10.,0.]))
+        # A reused frame can retain a valid GST history after its track falls
+        # out of current sensor range; it must not affect the paper reward.
+        obs['visible_masks'][0,0]=False
+        _, invisible_reward=wrapper.process_obs_rew(obs,np.array([False,True]),torch.tensor([[1.],[-20.]]))
+        torch.testing.assert_close(invisible_reward,torch.tensor([[1.],[-20.]]))
+        torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([0.,0.]))
 
     def test_timeout_reward_uses_final_observation_not_reset(self):
         from rl.vec_env.vec_pretext_normalize import VecPretextNormalize
@@ -46,7 +52,7 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             robot=SimpleNamespace(radius=.25),humans=SimpleNamespace(radius=.3),reward=SimpleNamespace(collision_penalty=-20.))
         # Lane 0 times out beside a predicted human, while the reset state
         # is far away. Lane 1 collides and retains its terminal constant.
-        terminal={'robot_node':torch.zeros(2,1,7),
+        terminal={'robot_node':torch.zeros(2,1,7),'visible_masks':torch.ones(2,1,dtype=torch.bool),
                   'gst_history':torch.zeros(2,1,5,2),
                   'gst_history_mask':torch.ones(2,1,5,1)}
         reset={'robot_node':torch.full((2,1,7),100.)}
@@ -69,6 +75,12 @@ class PaperPolicyOnlyTests(unittest.TestCase):
         torch.testing.assert_close(reward,torch.tensor([[-9.96],[-20.]]))
         torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([-10.,0.]))
         self.assertTrue(torch.equal(state,torch.random.get_rng_state()))
+        # Terminal GST history may still be valid after current visibility is
+        # lost. Do not charge a timeout for that invisible track.
+        terminal['visible_masks'][0,0]=False
+        _,reward,_,_=wrapper.step_wait()
+        torch.testing.assert_close(reward,torch.tensor([[.04],[-20.]]))
+        torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([0.,0.]))
 
     def test_gazebo_step_uses_policy_twist_and_paper_progress(self):
         import math

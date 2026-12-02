@@ -99,7 +99,7 @@ class VecPretextNormalize(VecEnvWrapper):
                 forecast, mask = self.predict(timeout_obs['gst_history'], timeout_obs['gst_history_mask'])
             robot = timeout_obs['robot_node'][:, :, :2].unsqueeze(1)
             overlap = torch.linalg.vector_norm(forecast[:, :, :, :2] - robot, dim=-1) < self.config.robot.radius + self.config.humans.radius
-            overlap = overlap & mask.bool()
+            overlap = overlap & mask.bool() & timeout_obs['visible_masks'].bool().unsqueeze(-1)
             from waffle_pi.paper_objective import forecast_reward
             timeout_forecast = forecast_reward(overlap, torch.zeros_like(timeout_mask), self.config.reward.collision_penalty)
 
@@ -208,6 +208,8 @@ class VecPretextNormalize(VecEnvWrapper):
         # mask out invalid predictions
         # [nenv, human_num, predict_steps] AND [nenv, human_num, 1]
         collision_idx = torch.logical_and(collision_idx, out_mask)
+        if getattr(self.config.args,'waffle_paper_policy_only',False):
+            collision_idx = collision_idx & O['visible_masks'].bool().unsqueeze(-1)
         coefficients = self.coefficients  # 4, 8, 16, 32, 64
 
         # [1, 1, predict_steps]

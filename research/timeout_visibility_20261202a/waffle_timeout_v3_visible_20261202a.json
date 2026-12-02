@@ -1,0 +1,231 @@
+{
+  "schema": "waffle_fidelity_v1",
+  "status": "illustrative",
+  "hardware": {
+    "serial_or_lab_id": "",
+    "lds_model": "",
+    "firmware": "",
+    "floor": "",
+    "measurement_record": ""
+  },
+  "physics_dt": 0.05,
+  "motor": {
+    "tau_s": [
+      0.15,
+      0.15
+    ],
+    "accel_rad_s2": [
+      12,
+      12
+    ],
+    "brake_rad_s2": [
+      12,
+      12
+    ],
+    "gain": [
+      1,
+      1
+    ],
+    "radius_m": [
+      0.033,
+      0.033
+    ],
+    "deadband_rad_s": [
+      0,
+      0
+    ],
+    "track_m": 0.287,
+    "delay_s": 0,
+    "velocity_kp": [
+      0.35,
+      0.35
+    ],
+    "velocity_ki": [
+      0.8,
+      0.8
+    ],
+    "torque_limit_nm": [
+      0.6,
+      0.6
+    ]
+  },
+  "laser": {
+    "rays": 360,
+    "angle_min": 0,
+    "range_min": 0.12,
+    "range_max": 3.5,
+    "hz": 5,
+    "offset_x": -0.064,
+    "offset_y": 0,
+    "yaw": 0,
+    "noise_std_m": 0,
+    "drop_probability": 0,
+    "height_m": 0.121,
+    "range_resolution_m": 0.015
+  },
+  "detector_bins": [],
+  "gazebo": {
+    "physics_dt": 0.001,
+    "gate_dt": 0.05,
+    "wheel_friction": 0.8,
+    "wheel_slip": 0,
+    "leg_radius_m": 0.07,
+    "leg_separation_m": 0.18,
+    "physics_calibration_record": "",
+    "model_sha256": "49801deaffc9ed46c6e21870a870c19c3e8bf6983a33905fe8e9128ac97efbe0",
+    "worker_sha256": "8e34a8a6a24acde02bdb079230f469a7675ed143470ef215bf4d07258bccf397",
+    "safety_sha256": "8eaf7e389ebfbe8ca6fddac8abcbe891df6db19b1d96129cbdabf7778b5d3333",
+    "signed_worker_sha256": "8e34a8a6a24acde02bdb079230f469a7675ed143470ef215bf4d07258bccf397",
+    "sim_no_return_clear": false
+  },
+  "detector": {
+    "model": "DR-SPAAM",
+    "stride": 1,
+    "confidence": 0.5,
+    "max_range": 3,
+    "weights_sha256": "1b62e50d9bcb954975bda28610e09921e8bde94216b0a291a704a579690b6324"
+  },
+  "scene": {
+    "arena_half_extent_m": 2.5,
+    "rectangles_m": [],
+    "scenarios": [
+      {
+        "id": "isolated-timeout-mechanism-probe",
+        "split": "train",
+        "robot_start": [
+          -0.7628034715472867,
+          0.8399013554289677,
+          -1.129584281991586
+        ],
+        "robot_goal": [
+          -0.1378687578232345,
+          -0.48337819922791486
+        ],
+        "humans": [
+          {
+            "start": [
+              -0.8485810889079507,
+              -0.3314237816595126
+            ],
+            "radius": 0.36599499890190557,
+            "speed": 0.0,
+            "waypoints": [
+              [
+                1.4776896638748367,
+                0.44067283082559916
+              ],
+              [
+                -0.8485810889079507,
+                -0.3314237816595126
+              ]
+            ]
+          },
+          {
+            "start": [
+              1.4909543553876907,
+              -0.5627267819267432
+            ],
+            "radius": 0.36675477704963305,
+            "speed": 0.0,
+            "waypoints": [
+              [
+                -1.0348673577702572,
+                -0.1065204102025889
+              ],
+              [
+                1.4909543553876907,
+                -0.5627267819267432
+              ]
+            ]
+          },
+          {
+            "start": [
+              -0.5522286284550526,
+              -1.408976411360348
+            ],
+            "radius": 0.31358795092633635,
+            "speed": 0.0,
+            "waypoints": [
+              [
+                0.2562707537673143,
+                1.182275861469427
+              ],
+              [
+                -0.5522286284550526,
+                -1.408976411360348
+              ]
+            ]
+          },
+          {
+            "start": [
+              0.42956011017990015,
+              -0.9424247622962866
+            ],
+            "radius": 0.396065864091693,
+            "speed": 0.0,
+            "waypoints": [
+              [
+                -0.5557412411929096,
+                1.471808326234767
+              ],
+              [
+                0.42956011017990015,
+                -0.9424247622962866
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reward": {
+    "progress": 3,
+    "time": 0.01,
+    "turn": 0.1,
+    "intervention": 0.5,
+    "human_clearance": 2,
+    "wall_clearance": 1,
+    "human_margin": 0.25,
+    "wall_margin": 0.1
+  },
+  "human_dynamics": {
+    "regime": "randomized",
+    "route_policy": "cyclic_waypoints",
+    "random_goal_changing": true,
+    "random_goal_change_interval_s": 5.0,
+    "random_goal_change_chance": 0.5,
+    "goal_clearance_m": 0.2
+  },
+  "mission_note": "Illustrative, nominal four-human Waffle Pi profile for the paper randomized regime. Crowds follow cyclic scenario waypoints; only randomized cases have scheduled hidden goal changes. Arena and robot physics remain Waffle-specific. Not calibrated against physical hardware or real crowd measurements.",
+  "scenario_bank": {
+    "generator": "generate_paper_regime_scenarios.py",
+    "generator_version": 2,
+    "base_profile_sha256": "ab146f9dda23edc37f9bdfd4471fa37a07e90b403a2b115918398b757d4d09f2",
+    "regime": "randomized",
+    "per_split": {
+      "train": {
+        "seed": 731025,
+        "count": 500
+      },
+      "validation": {
+        "seed": 842137,
+        "count": 500
+      },
+      "test": {
+        "seed": 953249,
+        "count": 500
+      }
+    },
+    "total": 1500,
+    "independent_seeded_sampling": true,
+    "provenance": "procedural illustrative scenarios; no measured human or hardware data",
+    "paper_regime_contract": {
+      "regime": "randomized",
+      "route_policy": "cyclic_waypoints",
+      "random_goal_changing": true,
+      "random_goal_change_interval_s": 5.0,
+      "random_goal_change_chance": 0.5,
+      "goal_clearance_m": 0.2
+    }
+  }
+}

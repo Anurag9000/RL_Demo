@@ -8,6 +8,21 @@ from waffle_pi.training_state import save,load
 
 
 class State(unittest.TestCase):
+    def test_changed_paper_reward_rejects_optimizer_continuation(self):
+        args=get_args(['--no-cuda','--waffle-pi','--waffle-native-action','--waffle-live-orca'])
+        args.waffle_paper_policy_only=True
+        args.waffle_gst_identity={'args_sha256':'a'*64,'weights_sha256':'b'*64}
+        args.waffle_reward_contract='paper_eq3_timeout_v2'
+        model=torch.nn.Linear(2,1)
+        agent=SimpleNamespace(optimizer=torch.optim.Adam(model.parameters(),lr=.0001),
+                              entropy_coef=.01,clip_param=.2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'state.pt'
+            save(path,model,agent,args,1,16,torch.device('cpu'))
+            args.waffle_reward_contract='paper_eq3_visible_timeout_v3'
+            with self.assertRaisesRegex(ValueError,'Reward objective changed'):
+                load(path,model,agent,args,torch.device('cpu'))
+
     def test_adam_and_rng_roundtrip(self):
         args=get_args(['--no-cuda','--waffle-pi','--waffle-native-action','--waffle-live-orca'])
         device=torch.device('cpu')

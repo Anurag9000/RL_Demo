@@ -14,7 +14,7 @@ import torch
 
 from arguments import get_args
 from crowd_nav.configs.config import Config
-from gazebo_sim.vector_env import GazeboVecEnv
+from gazebo_sim.vector_env import GazeboVecEnv, PerWorld
 from rl.vec_env.vec_pretext_normalize import VecPretextNormalize
 from waffle_pi.checkpoints import gst_checkpoint_identity
 from waffle_pi.paper_objective import forecast_reward
@@ -37,6 +37,8 @@ def main():
     parser.add_argument('--profile-out',type=Path,required=True)
     parser.add_argument('--worker-logs',type=Path,required=True)
     parser.add_argument('--result',type=Path,required=True)
+    parser.add_argument('--hide-final-detection',action='store_true',
+                        help='Inject loss of current visibility at timeout while retaining valid GST history')
     args=parser.parse_args()
     if any(p.exists() for p in (args.profile_out,args.worker_logs,args.result)):
         raise FileExistsError('Probe outputs must be new paths')
@@ -67,6 +69,14 @@ def main():
     # Override only after normal configuration checks, solely to reach the
     # boundary in a tiny test; production episode limits are not modified.
     cfg.env.time_limit=1.5
+    if args.hide_final_detection:
+        original_observe=PerWorld.observe
+        def hide_terminal_observation(world):
+            observation=original_observe(world)
+            if world.steps==6:
+                observation['visible_masks'][:]=False
+            return observation
+        PerWorld.observe=hide_terminal_observation
     venv=GazeboVecEnv(cfg,options,'cpu',detector_factory=SyntheticDetector)
     try:
         env=VecPretextNormalize(venv,config=cfg,ret=False,ob=False,gamma=options.gamma,test=False)
@@ -82,12 +92,14 @@ def main():
         obs=venv.timeout_observation
         forecast,mask=env.predict(obs['gst_history'],obs['gst_history_mask'])
         separation=torch.linalg.vector_norm(forecast[:,:,:,:2]-obs['robot_node'][:,:,:2].unsqueeze(1),dim=-1)
-        overlap=(separation<cfg.robot.radius+cfg.humans.radius)&mask.bool()
+        raw_overlap=(separation<cfg.robot.radius+cfg.humans.radius)&mask.bool()
+        overlap=raw_overlap&obs['visible_masks'].bool().unsqueeze(-1)
         predicted=float(forecast_reward(overlap,torch.zeros(1,dtype=torch.bool),cfg.reward.collision_penalty)[0])
         base=2*(float(venv.last_goal_distance[0])-float(venv.last_goal_distance_after[0]))
         total=float(reward[0])
-        if predicted>=0 or abs(total-base-predicted)>1e-5:
-            raise RuntimeError('Nonzero terminal forecast reward did not match the independent calculation')
+        if (not raw_overlap.any() or (predicted!=0 if args.hide_final_detection else predicted>=0)
+                or abs(total-base-predicted)>1e-5):
+            raise RuntimeError('Terminal forecast reward did not match the independent visibility-aware calculation')
         result=dict(schema='waffle_gazebo_timeout_probe_v1',
             note='Real Gazebo physics and GST; fixed synthetic detections and stationary simulated humans, not a navigation benchmark.',
             profile_sha256=hashlib.sha256(args.profile_out.read_bytes()).hexdigest(),
@@ -95,7 +107,9 @@ def main():
             gst_identity=gst_checkpoint_identity(cfg.pred.model_dir),
             reward_contract=options.waffle_reward_contract,steps=rows,
             terminal_history_samples=int(obs['gst_history_mask'].sum()),
-            forecast_valid=mask.flatten().tolist(),forecast_overlap=overlap.flatten().tolist(),
+            hide_final_detection=args.hide_final_detection,terminal_visible=obs['visible_masks'].flatten().tolist(),
+            forecast_valid=mask.flatten().tolist(),raw_forecast_overlap=raw_overlap.flatten().tolist(),
+            forecast_overlap=overlap.flatten().tolist(),
             terminal_base=base,terminal_forecast=predicted,terminal_total=total)
         with args.result.open('x') as stream:
             json.dump(result,stream,indent=2,allow_nan=False)

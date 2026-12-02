@@ -1,0 +1,98 @@
+{
+  "schema": "waffle_gazebo_timeout_probe_v1",
+  "note": "Real Gazebo physics and GST; fixed synthetic detections and stationary simulated humans, not a navigation benchmark.",
+  "profile_sha256": "0bd542529f606af80d1f882d766d912baa797d33c56045595b20f0998ca797dd",
+  "worker_sha256": "8e34a8a6a24acde02bdb079230f469a7675ed143470ef215bf4d07258bccf397",
+  "gst_identity": {
+    "args_sha256": "bd979d84b241dbb4db1f3e0b8457940ea7cd92fc1369e1f42ccabc22bb35ff1e",
+    "weights_sha256": "0f176bd724fdd3b16faeff02efdba43321e3a00719b277f05683711ad42657f2"
+  },
+  "reward_contract": "paper_eq3_visible_timeout_v3",
+  "steps": [
+    {
+      "outcome": 0,
+      "reward": 1.9105694804011364e-10
+    },
+    {
+      "outcome": 0,
+      "reward": -10.0
+    },
+    {
+      "outcome": 0,
+      "reward": -10.0
+    },
+    {
+      "outcome": 0,
+      "reward": -10.0
+    },
+    {
+      "outcome": 0,
+      "reward": -10.0
+    },
+    {
+      "outcome": 3,
+      "reward": 1.910565039509038e-10
+    }
+  ],
+  "terminal_history_samples": 5,
+  "hide_final_detection": true,
+  "terminal_visible": [
+    false,
+    false,
+    false,
+    false
+  ],
+  "forecast_valid": [
+    1.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "raw_forecast_overlap": [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+  ],
+  "forecast_overlap": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+  ],
+  "terminal_base": 1.70805587451639e-08,
+  "terminal_forecast": -0.0,
+  "terminal_total": 1.910565039509038e-10
+}
