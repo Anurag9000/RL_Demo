@@ -76,7 +76,8 @@ def load(path,model,agent,args,device):
         raise ValueError('Expected versioned learner state, not inference weights')
     old=state['args']
     from .checkpoints import check_gst_identity
-    check_gst_identity(old.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None))
+    check_gst_identity(old.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None),
+                       required=getattr(args,'waffle_paper_policy_only',False))
     for key,default in (('waffle_forecast_mode','gst'),('use_self_attn',True),('use_hr_attn',True)):
         if old.get(key,default)!=getattr(args,key,default):
             raise ValueError('Continuation observation/policy mismatch: '+key)

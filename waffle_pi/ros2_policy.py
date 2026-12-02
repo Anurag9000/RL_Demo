@@ -93,8 +93,8 @@ class Shadow(Node):
             for path,key in ((opts.safety_calibration,'waffle_safety_sha'),(opts.detector_weights,'waffle_detector_sha')):
                 if hashlib.sha256(Path(path).read_bytes()).hexdigest()!=manifest.get(key):
                     raise ValueError('Deployment artifact mismatch: '+key)
-        if manifest.get('waffle_gst_identity') is not None:
-            check_gst_identity(manifest['waffle_gst_identity'],gst_checkpoint_identity(opts.gst_dir))
+        if self.policy_only or manifest.get('waffle_gst_identity') is not None:
+            check_gst_identity(manifest.get('waffle_gst_identity'),gst_checkpoint_identity(opts.gst_dir),required=self.policy_only)
         self.model.load_state_dict(load_weights(opts.checkpoint,self.device),strict=True)
         self.model.eval()
         gst_args=load_gst_args(Path(opts.gst_dir)/'checkpoint'/'args.pickle')

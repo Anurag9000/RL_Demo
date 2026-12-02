@@ -37,7 +37,15 @@ def gst_checkpoint_identity(model_dir):
     return {'args_sha256':digest(metadata),'weights_sha256':digest(weights)}
 
 
-def check_gst_identity(recorded, actual):
+def check_gst_identity(recorded, actual, *, required=False):
+    if required:
+        import re
+        def valid(identity):
+            return (isinstance(identity,dict) and set(identity)=={'args_sha256','weights_sha256'}
+                    and all(isinstance(value,str) and re.fullmatch(r'[0-9a-f]{64}',value)
+                            for value in identity.values()))
+        if not valid(recorded) or not valid(actual):
+            raise ValueError('Policy-only checkpoints require complete GST predictor identity')
     if recorded is not None and recorded!=actual:
         raise ValueError('GST predictor differs from the training manifest')
 

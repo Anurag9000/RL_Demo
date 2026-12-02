@@ -33,8 +33,10 @@ class CommandContractTests(unittest.TestCase):
                 self.assertEqual((message.header.stamp,message.header.frame_id),('time','base_link'))
 
     def test_direct_output_requires_matching_policy_contract(self):
-        good={'waffle_native_action': True, 'waffle_paper_policy_only': True, 'waffle_tracking_contract': 'nearest_v1', 'waffle_action_contract': 'signed_tanh_v1', 'waffle_attention_contract': 'no_visible_zero_v1', 'waffle_observation_contract': 'reuse_fresh_v1'}
+        good={'waffle_native_action': True, 'waffle_paper_policy_only': True, 'waffle_tracking_contract': 'nearest_v1', 'waffle_action_contract': 'signed_tanh_v1', 'waffle_attention_contract': 'no_visible_zero_v1', 'waffle_observation_contract': 'reuse_fresh_v1', 'waffle_gst_identity': {'args_sha256':'a'*64,'weights_sha256':'b'*64}}
         validate_policy_checkpoint(good, True, True)
+        with self.assertRaisesRegex(ValueError, 'complete GST'):
+            validate_policy_checkpoint({k:v for k,v in good.items() if k!='waffle_gst_identity'},True,True)
         with self.assertRaises(ValueError):
             validate_policy_checkpoint({k:v for k,v in good.items() if k!='waffle_attention_contract'},True,True)
         with self.assertRaises(ValueError):

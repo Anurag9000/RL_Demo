@@ -204,7 +204,8 @@ def main():
 					with open(os.path.join(algo_args.output_dir,'run_args.json'),'w') as handle:
 						json.dump(dict(vars(algo_args),world_size=world),handle,indent=2)
 			if native_resume:
-				check_gst_identity(manifest.get('waffle_gst_identity'),getattr(algo_args,'waffle_gst_identity',None))
+				check_gst_identity(manifest.get('waffle_gst_identity'),getattr(algo_args,'waffle_gst_identity',None),
+					required=algo_args.waffle_paper_policy_only)
 			weights = load_weights(load_path,'cpu')
 			if algo_args.waffle_init_cartesian and actor_critic.base.obstacle_linear is not None:
 				for key in ('base.obstacle_linear.weight', 'base.forecast_linear.weight'):

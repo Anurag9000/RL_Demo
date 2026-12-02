@@ -4,7 +4,7 @@ from waffle_pi.native import check_native_transfer
 
 class NativeTransferTests(unittest.TestCase):
     def test_weights_only_transfer_requires_same_policy_family_and_action(self):
-        gst={'args_sha256':'a','weights_sha256':'b'}
+        gst={'args_sha256':'a'*64,'weights_sha256':'b'*64}
         args=SimpleNamespace(waffle_action_contract='signed_tanh_v1',waffle_forecast_mode='gst',
             waffle_gst_identity=gst,use_self_attn=True,use_hr_attn=True)
         source={'waffle_native_action':True,'waffle_paper_policy_only':True,

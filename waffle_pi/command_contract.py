@@ -26,6 +26,10 @@ def validate_policy_checkpoint(manifest, native, policy_only):
                         manifest.get('waffle_obstacle_policy', False) or
                         manifest.get('waffle_forecast_mode', 'gst') != 'gst'):
         raise ValueError('Policy-only output requires a native policy-only GST checkpoint without obstacle inputs')
+    if policy_only or manifest.get('waffle_paper_policy_only',False):
+        from .checkpoints import check_gst_identity
+        identity=manifest.get('waffle_gst_identity')
+        check_gst_identity(identity,identity,required=True)
 
 
 def make_command(v, w, stamped, stamp, twist_type, stamped_type):

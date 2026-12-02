@@ -50,7 +50,8 @@ def run(args):
         from .native import check_checkpoint,profile_contract
         manifest=check_checkpoint(args.load_path,args.waffle_native_action,
                                   profile_contract(args) if args.waffle_native_action else None)
-        check_gst_identity(manifest.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None))
+        check_gst_identity(manifest.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None),
+                           required=getattr(args,'waffle_paper_policy_only',False))
         if manifest.get('waffle_gazebo_image_id') and manifest['waffle_gazebo_image_id']!=getattr(args,'waffle_gazebo_image_id',None):
             raise ValueError('Gazebo container image differs from the training manifest')
 

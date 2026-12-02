@@ -68,8 +68,8 @@ def check_native_transfer(manifest,args):
         raise ValueError('Native transfer requires matching signed action semantics')
     if manifest.get('waffle_forecast_mode','gst')!='gst' or getattr(args,'waffle_forecast_mode','gst')!='gst':
         raise ValueError('Native transfer requires GST forecasts')
-    if not manifest.get('waffle_gst_identity') or manifest['waffle_gst_identity']!=getattr(args,'waffle_gst_identity',None):
-        raise ValueError('Native transfer requires the same identified GST predictor')
+    from .checkpoints import check_gst_identity
+    check_gst_identity(manifest.get('waffle_gst_identity'),getattr(args,'waffle_gst_identity',None),required=True)
     for key in ('use_self_attn','use_hr_attn'):
         if key not in manifest or manifest[key]!=getattr(args,key,None):
             raise ValueError('Native transfer policy architecture mismatch: '+key)

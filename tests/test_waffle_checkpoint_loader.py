@@ -32,6 +32,18 @@ class CheckpointConfig(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'GST predictor differs'):
                 check_gst_identity(first,gst_checkpoint_identity(d.parent))
 
+    def test_policy_only_requires_complete_matching_gst_identity(self):
+        from waffle_pi.checkpoints import check_gst_identity
+        good={'args_sha256':'a'*64,'weights_sha256':'b'*64}
+        check_gst_identity(good,good,required=True)
+        for bad in (None,{}, {'args_sha256':'a'*64},
+                    {'args_sha256':'z'*64,'weights_sha256':'b'*64}):
+            with self.assertRaisesRegex(ValueError,'complete GST'):
+                check_gst_identity(bad,good,required=True)
+        with self.assertRaisesRegex(ValueError,'differs'):
+            check_gst_identity(good,{'args_sha256':'a'*64,'weights_sha256':'c'*64},required=True)
+        check_gst_identity(None,good)  # historical non-policy-only artifacts
+
     def test_reject_unexpected_class(self):
         with self.assertRaises(pickle.UnpicklingError):
             NamespaceUnpickler(io.BytesIO(pickle.dumps(Path('.')))).load()
