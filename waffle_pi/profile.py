@@ -90,6 +90,7 @@ def configure(config, args):
             if getattr(args, 'waffle_paper_policy_only', False) and (args.waffle_obstacle_policy or args.waffle_forecast_mode != 'gst'):
                 raise ValueError('Paper policy-only mode requires original observation architecture and GST forecasts')
             if getattr(args, 'waffle_paper_policy_only', False):
+                args.waffle_reward_contract='paper_eq3_timeout_v2'
                 args.waffle_tracking_contract='nearest_v1'
                 args.waffle_action_contract='signed_tanh_v1'
                 args.waffle_attention_contract='no_visible_zero_v1'

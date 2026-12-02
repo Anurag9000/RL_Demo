@@ -442,6 +442,9 @@ class PerWorld:
         success=dist<self.cfg.robot.radius and not collision
         timeout=self.steps>=round(self.cfg.env.time_limit/self.cfg.env.time_step) and not collision and not success
         outcome=2 if collision else 1 if success else 3 if timeout else 0
+        # Capture the actual transition observation before the evaluation-only
+        # social-metric lookahead advances the world beyond the episode.
+        obs=self.observe() if getattr(self.args,'waffle_paper_policy_only',False) else None
         paper={'paper_itr':float('nan'),'paper_sd_m':float('nan'),'paper_intrusion_steps':0,'paper_episode_steps':0,'paper_sd_sum_m':0.0,'paper_sd_count':0}
         if outcome and self.args.waffle_eval_episodes:
             paper=self._paper_social_metrics()
@@ -473,7 +476,7 @@ class PerWorld:
                        wall_clearance=-profile['wall_clearance']*max(0.,profile['wall_margin']-wall)*dt,
                        terminal={0:0.,1:self.cfg.reward.success_reward,2:self.cfg.reward.collision_penalty,3:0.}[outcome])
             reward=sum(terms.values())
-        elif outcome:
+        elif outcome and not (paper_only and outcome==3):
             reward={1:self.cfg.reward.success_reward,2:self.cfg.reward.collision_penalty,3:0.}[outcome]
         metrics=dict(outcome=outcome,**paper,intervened=intervened,last_clearance=clearance,last_static_clearance=wall,
                      last_worker_contact=contact,last_worker_tilt=tilt,last_human_overlap=human_overlap,last_wall_overlap=wall_overlap,
@@ -496,7 +499,8 @@ class PerWorld:
                          k:v for k,v in metrics.items() if k not in paper},substeps=self.commands)
             with (self.root/'episode_diagnostics.jsonl').open('a') as stream:
                 stream.write(json.dumps(row,allow_nan=False)+'\n')
-        obs=self.observe()
+        if obs is None:
+            obs=self.observe()
         self.timing['step_s']+=time.perf_counter()-start
         self.timing['steps']+=1
         return obs,reward,bool(outcome),metrics
@@ -794,6 +798,13 @@ class GazeboVecEnv(VecEnv):
                     else:
                         resets[i]=self.reset_pool.submit(self.worlds[i].reset,self._case(i))
         obs,rewards,done,metrics=map(list,zip(*rows))
+        # Keep the pre-reset timeout state for the reward wrapper. Do not use
+        # pinned reusable buffers: the ordinary observation follows immediately.
+        timeout=np.asarray([bool(active[i] and done[i] and metrics[i]['outcome']==3) for i in range(self.n)])
+        self.timeout_observation = ({k:torch.as_tensor(np.stack([row[k] for row in obs]),device=self.device)
+                                     for k in obs[0]}
+                                    if getattr(self.args,'waffle_paper_policy_only',False) and timeout.any() else None)
+        self.timeout_mask=torch.as_tensor(timeout,device=self.device,dtype=torch.bool)
         self.last_scenario=torch.as_tensor(old_ids,device=self.device)
         self.last_scenario_ids=old_scenario_ids
         for key in metrics[0]:

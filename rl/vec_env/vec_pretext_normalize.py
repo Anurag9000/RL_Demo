@@ -86,8 +86,29 @@ class VecPretextNormalize(VecEnvWrapper):
     def step_wait(self):
         obs, rews, done, infos = self.venv.step_wait()
 
-        # process the observations and reward
+        # Auto-reset hides the last state at a timeout. Score the preserved
+        # pre-reset state with its own GST history; goal/collision rewards are
+        # still terminal constants. Preserve RNG so this extra inference does
+        # not alter the subsequent policy or predictor random stream.
+        timeout_obs = getattr(self.venv, 'timeout_observation', None)
+        timeout_mask = getattr(self.venv, 'timeout_mask', None)
+        timeout_forecast = None
+        if getattr(self.config.args, 'waffle_paper_policy_only', False) and timeout_obs is not None:
+            devices = [self.device.index if self.device.index is not None else torch.cuda.current_device()] if self.device.type == 'cuda' else []
+            with torch.random.fork_rng(devices=devices):
+                forecast, mask = self.predict(timeout_obs['gst_history'], timeout_obs['gst_history_mask'])
+            robot = timeout_obs['robot_node'][:, :, :2].unsqueeze(1)
+            overlap = torch.linalg.vector_norm(forecast[:, :, :, :2] - robot, dim=-1) < self.config.robot.radius + self.config.humans.radius
+            overlap = overlap & mask.bool()
+            from waffle_pi.paper_objective import forecast_reward
+            timeout_forecast = forecast_reward(overlap, torch.zeros_like(timeout_mask), self.config.reward.collision_penalty)
+
         obs, rews = self.process_obs_rew(obs, done, rews=rews)
+        if timeout_forecast is not None:
+            addition = timeout_forecast.masked_fill(~timeout_mask, 0.)
+            rews = rews + addition.reshape(self.num_envs, 1).to(rews.device)
+            if hasattr(self, 'last_reward_terms') and getattr(self.config.args, 'waffle_eval_episodes', 0):
+                self.last_reward_terms['forecast'] += addition
 
         return obs, rews, done, infos
 

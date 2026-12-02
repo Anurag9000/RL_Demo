@@ -38,6 +38,38 @@ class PaperPolicyOnlyTests(unittest.TestCase):
         torch.testing.assert_close(wrapper.last_reward_terms['base'],torch.tensor([1.,-20.]))
         torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([-10.,0.]))
 
+    def test_timeout_reward_uses_final_observation_not_reset(self):
+        from rl.vec_env.vec_pretext_normalize import VecPretextNormalize
+        wrapper=VecPretextNormalize.__new__(VecPretextNormalize)
+        wrapper.device=torch.device('cpu'); wrapper.num_envs=2
+        wrapper.config=SimpleNamespace(args=SimpleNamespace(waffle_paper_policy_only=True,waffle_eval_episodes=1),
+            robot=SimpleNamespace(radius=.25),humans=SimpleNamespace(radius=.3),reward=SimpleNamespace(collision_penalty=-20.))
+        # Lane 0 times out beside a predicted human, while the reset state
+        # is far away. Lane 1 collides and retains its terminal constant.
+        terminal={'robot_node':torch.zeros(2,1,7),
+                  'gst_history':torch.zeros(2,1,5,2),
+                  'gst_history_mask':torch.ones(2,1,5,1)}
+        reset={'robot_node':torch.full((2,1,7),100.)}
+        class Env:
+            timeout_observation=terminal
+            timeout_mask=torch.tensor([True,False])
+            def step_wait(self):return reset,torch.tensor([[.04],[-20.]]),torch.tensor([True,True]),None
+        wrapper.venv=Env()
+        def predict(history,mask):
+            torch.rand(4)  # auxiliary prediction must not consume training RNG
+            return torch.zeros(2,1,5,2),torch.ones(2,1,1,dtype=torch.bool)
+        wrapper.predict=predict
+        def process(obs,done,rews):
+            self.assertIs(obs,reset)
+            wrapper.last_reward_terms={'base':rews.flatten().clone(),'forecast':torch.zeros(2)}
+            return obs,rews
+        wrapper.process_obs_rew=process
+        torch.manual_seed(19); state=torch.random.get_rng_state().clone()
+        _,reward,_,_=wrapper.step_wait()
+        torch.testing.assert_close(reward,torch.tensor([[-9.96],[-20.]]))
+        torch.testing.assert_close(wrapper.last_reward_terms['forecast'],torch.tensor([-10.,0.]))
+        self.assertTrue(torch.equal(state,torch.random.get_rng_state()))
+
     def test_gazebo_step_uses_policy_twist_and_paper_progress(self):
         import math
         import numpy as np
@@ -66,6 +98,13 @@ class PaperPolicyOnlyTests(unittest.TestCase):
                 _, _, _, _=world.step([-1.,0.], [[0.,0.]])
                 self.assertAlmostEqual(world.worker.last_command[0],-.1*math.tanh(1.),places=6)
                 self.assertFalse(world.worker.last_command[2])
+                world.cfg.env.time_limit=.75
+                before=np.linalg.norm(np.asarray(world.state['truth'][:2])-world.goal)
+                _, reward, done, metrics=world.step([1.,0.], [[0.,0.]])
+                after=np.linalg.norm(np.asarray(world.state['truth'][:2])-world.goal)
+                self.assertTrue(done)
+                self.assertEqual(metrics['outcome'],3)
+                self.assertAlmostEqual(reward,2*(before-after),places=6)
             finally:
                 world.close()
 
