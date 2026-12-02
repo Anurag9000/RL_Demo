@@ -29,7 +29,7 @@ class Actor:
     def __init__(self):self.observations=[]
     def act(self,obs,hidden,masks,deterministic=False):
         self.observations.append({k:v.clone() for k,v in obs.items()})
-        return None,torch.zeros((1,2)),None,hidden
+        return None,torch.tensor([[1.,.3]]),None,hidden
 
 class RosGazeboParity(unittest.TestCase):
     def test_same_tracks_with_synthetic_forecasts(self):
@@ -121,6 +121,34 @@ class RosGazeboParity(unittest.TestCase):
                     self.assertEqual(len(actor.observations),3)
                     for key in ('robot_node','temporal_edges','spatial_edges','visible_masks','detected_human_num'):
                         torch.testing.assert_close(actor.observations[-1][key],repeated[key],atol=1e-6,rtol=1e-6)
+            # The same actual actor inputs must not yield a command if their
+            # timestamp expires between entering and leaving inference.
+            published=[];warnings=[]
+            node.publish=lambda v,w:published.append((v,w))
+            node.get_logger=lambda:types.SimpleNamespace(warning=warnings.append)
+            states=iter([True,True,False])
+            node.fresh=lambda header:next(states)
+            node.odom_at=node.det_at=100.
+            with patch.object(ros.time,'monotonic',side_effect=[100.,100.1]):
+                ros.Shadow.tick(node)
+            self.assertEqual(published,[(0.,0.)])
+            self.assertTrue(any('expired during inference' in warning for warning in warnings))
+            self.assertEqual(node.masks.item(),0.)
+            # Receipt-age expiry is checked independently of header freshness.
+            published.clear();warnings.clear();node.fresh=lambda header:True
+            node.odom_at=99.6;node.det_at=100.
+            with patch.object(ros.time,'monotonic',side_effect=[100.,100.11]):
+                ros.Shadow.tick(node)
+            self.assertEqual(published,[(0.,0.)])
+            self.assertTrue(any('expired during inference' in warning for warning in warnings))
+            # A fresh, timely policy result still passes through unmodified.
+            published.clear();warnings.clear();node.odom_at=node.det_at=100.
+            with patch.object(ros.time,'monotonic',side_effect=[100.,100.1]):
+                ros.Shadow.tick(node)
+            self.assertEqual(len(published),1)
+            self.assertAlmostEqual(published[0][0],.1*math.tanh(1.),places=6)
+            self.assertAlmostEqual(published[0][1],.5*math.tanh(.3),places=6)
+            self.assertEqual(warnings,[])
             sys.modules.pop('waffle_pi.ros2_policy',None)
 
 if __name__=='__main__':unittest.main()

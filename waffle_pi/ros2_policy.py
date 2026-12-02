@@ -177,16 +177,18 @@ class Shadow(Node):
     @torch.no_grad()
     def tick(self):
         now=time.monotonic()
+        odom,detections=self.odom,self.detections
+        odom_at,det_at=self.odom_at,self.det_at
         try:
-            if (self.goal is None or self.odom is None or self.detections is None
-                    or now-self.odom_at>0.5 or now-self.det_at>0.5
-                    or self.odom.header.frame_id!='odom'
-                    or not self.fresh(self.odom.header)
-                    or not self.fresh(self.detections.header)):
+            if (self.goal is None or odom is None or detections is None
+                    or now-odom_at>0.5 or now-det_at>0.5
+                    or odom.header.frame_id!='odom'
+                    or not self.fresh(odom.header)
+                    or not self.fresh(detections.header)):
                 self.clear_history()
                 self.publish(0.,0.)
                 return
-            stamp=self.detections.header.stamp.sec+self.detections.header.stamp.nanosec/1e9
+            stamp=detections.header.stamp.sec+detections.header.stamp.nanosec/1e9
             duplicate=stamp==self.last_stamp and self.policy_only
             if stamp<self.last_stamp or (stamp==self.last_stamp and not self.policy_only):
                 self.publish(0.,0.)
@@ -194,9 +196,9 @@ class Shadow(Node):
             if not duplicate and stamp-self.last_stamp>.5:
                 self.clear_history()
             self.last_stamp=stamp
-            pos=self.odom.pose.pose.position
+            pos=odom.pose.pose.position
             xy=np.array([pos.x,pos.y],np.float32)
-            rot=rotation(self.odom.pose.pose.orientation)
+            rot=rotation(odom.pose.pose.orientation)
             heading=math.atan2(rot[1,0],rot[0,0])%(2*math.pi)
             goal=self.goal_xy()
             if not np.isfinite(xy).all() or not np.isfinite(goal).all():
@@ -206,12 +208,12 @@ class Shadow(Node):
                 self.clear_history()
                 self.publish(0.,0.)
                 return
-            points=np.array([[p.position.x,p.position.y,p.position.z] for p in self.detections.poses],dtype=float).reshape(-1,3)
-            frame=self.detections.header.frame_id
+            points=np.array([[p.position.x,p.position.y,p.position.z] for p in detections.poses],dtype=float).reshape(-1,3)
+            frame=detections.header.frame_id
             if not frame:
                 raise ValueError("Missing detection frame")
             if frame!='odom':
-                tf=self.tf.lookup_transform('odom',frame,Time.from_msg(self.detections.header.stamp),timeout=Duration(seconds=0.0)).transform
+                tf=self.tf.lookup_transform('odom',frame,Time.from_msg(detections.header.stamp),timeout=Duration(seconds=0.0)).transform
                 points=points@rotation(tf.rotation).T+np.array([tf.translation.x,tf.translation.y,tf.translation.z])
             points=points[:,:2]
             if not np.isfinite(points).all():
@@ -246,7 +248,7 @@ class Shadow(Node):
             future=(pred[0,:,:,:2]-torch.as_tensor(xy,device=self.device)).reshape(self.n,10)
             features[:,2:]=torch.where(valid[0].bool(),future,features[:,2:])
             order=torch.argsort(torch.linalg.vector_norm(relative,dim=-1).masked_fill(~mask,float('inf')))
-            speed=self.odom.twist.twist.linear.x
+            speed=odom.twist.twist.linear.x
             if not math.isfinite(speed):
                 raise ValueError("Non-finite odometry velocity")
             robot=torch.tensor([pos.x,pos.y,self.opts.radius,*goal,self.opts.speed,heading],device=self.device,dtype=torch.float32)
@@ -271,8 +273,14 @@ class Shadow(Node):
                                max_wheel=.26/.033 if self.opts.waffle_native_action else self.opts.speed/.033)
             raw=action[0].cpu().tolist()
             v,w=native_twist(raw,limits,signed=self.policy_only) if self.opts.waffle_native_action else command_twist(raw,heading,limits)
-            if now+0.25<time.monotonic():
+            finished=time.monotonic()
+            if now+0.25<finished:
                 raise RuntimeError("Inference deadline exceeded")
+            # These are the exact messages used above, not any newer callback
+            # values. A fresh input at inference start may expire during it.
+            if (finished-odom_at>0.5 or finished-det_at>0.5
+                    or not self.fresh(odom.header) or not self.fresh(detections.header)):
+                raise RuntimeError("Policy observations expired during inference")
             self.publish(v,w)
         except Exception as exc:
             self.get_logger().warning('Policy unavailable: '+str(exc))
