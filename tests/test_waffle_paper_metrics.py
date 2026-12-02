@@ -164,6 +164,11 @@ class PaperMetrics(unittest.TestCase):
             np.savez_compressed(root/'intrusion.npz',**base_intrude)
             with self.assertRaisesRegex(RuntimeError,'tracking contract'):
                 verify_trace_contract(score_trace_directory(root),True,'other_v1')
+            base_intrude['checkpoint_manifest_sha256']=np.asarray('other manifest')
+            np.savez_compressed(root/'intrusion.npz',**base_intrude)
+            with self.assertRaisesRegex(ValueError,'mixed trace provenance for checkpoint_manifest_sha256'):
+                score_trace_directory(root)
+            base_intrude.pop('checkpoint_manifest_sha256')
             base_intrude['checkpoint_sha256']=np.asarray('other checkpoint')
             np.savez_compressed(root/'intrusion.npz',**base_intrude)
             with self.assertRaisesRegex(ValueError,'mixed trace provenance for checkpoint_sha256'):

@@ -86,11 +86,12 @@ class PaperPolicyOnlyTests(unittest.TestCase):
             env.cfg=SimpleNamespace(robot=SimpleNamespace(radius=.25),env=SimpleNamespace(time_step=.25),waffle_limits=SimpleNamespace(max_linear=.1,max_angular=.5))
             env.args=SimpleNamespace(waffle_scene_split='validation',seed=7,waffle_paper_policy_only=True,waffle_tracking_contract='nearest_v1')
             env.eval_hashes={key:'fixture' for key in ('profile_sha256','checkpoint_sha256',
-                'detector_sha256','model_sdf_sha256','worker_sha256')}
+                'checkpoint_manifest_sha256','detector_sha256','model_sdf_sha256','worker_sha256')}
             env._save_eval_trace(0,0,'case',1,{'paper_sd_m':None,'outcome':2,'paper_itr':0.})
             trace=next(Path(tmp).glob('*.npz'))
             with np.load(trace) as data:
                 self.assertTrue(data['waffle_paper_policy_only'].item())
+                self.assertEqual(data['checkpoint_manifest_sha256'].item(),'fixture')
                 self.assertEqual(data['waffle_tracking_contract'].item(),'nearest_v1')
                 np.testing.assert_allclose(data['policy_latents'],[[-.5,.2]])
                 np.testing.assert_allclose(data['command_samples'][0,1:7],[-.04,.1,-.04,.1,-.03,.08])

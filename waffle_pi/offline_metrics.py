@@ -114,7 +114,7 @@ def score_trace_file(path):
         future_steps=int(trace['future_steps'])
         episode_steps=int(trace['episode_steps'])
         policy_dt=float(trace['policy_dt'])
-        metadata={k:trace[k].item() for k in ('scenario_id','scenario_index','split','seed','lane','episode_number','profile_sha256','checkpoint_sha256','detector_sha256','model_sdf_sha256','worker_sha256','waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract') if k in trace}
+        metadata={k:trace[k].item() for k in ('scenario_id','scenario_index','split','seed','lane','episode_number','profile_sha256','checkpoint_sha256','checkpoint_manifest_sha256','detector_sha256','model_sdf_sha256','worker_sha256','waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract') if k in trace}
         online_itr=float(trace['online_itr']) if 'online_itr' in trace else None
         online_sd_valid=bool(trace['online_sd_valid']) if 'online_sd_valid' in trace else None
         online_sd=float(trace['online_sd_m']) if online_sd_valid else None
@@ -182,6 +182,7 @@ def score_trace_file(path):
         seed=int(metadata.get('seed',-1)),
         profile_sha256=str(metadata.get('profile_sha256','')),
         checkpoint_sha256=str(metadata.get('checkpoint_sha256','')),
+        checkpoint_manifest_sha256=str(metadata.get('checkpoint_manifest_sha256','')),
         detector_sha256=str(metadata.get('detector_sha256','')),
         model_sdf_sha256=str(metadata.get('model_sdf_sha256','')),
         worker_sha256=str(metadata.get('worker_sha256','')),waffle_paper_policy_only=mode,
@@ -204,7 +205,7 @@ def score_trace_directory(directory):
     if not files:
         raise ValueError(f'no trace .npz files in {directory}')
     episodes=[score_trace_file(p) for p in files]
-    for key in ('split','seed','profile_sha256','checkpoint_sha256',
+    for key in ('split','seed','profile_sha256','checkpoint_sha256','checkpoint_manifest_sha256',
                 'detector_sha256','model_sdf_sha256','worker_sha256',
                 'waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract','waffle_transport_contract','waffle_attention_contract','waffle_observation_contract'):
         if len({episode[key] for episode in episodes})!=1:

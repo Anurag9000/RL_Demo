@@ -246,6 +246,11 @@ def run(args):
                 from .offline_metrics import score_trace_directory,verify_and_apply_offline_metrics,verify_trace_contract
                 trace_dir=env.venv.eval_trace_dir
                 offline=score_trace_directory(trace_dir)
+                manifest_sha=env.venv.eval_hashes['checkpoint_manifest_sha256']
+                if getattr(args,'waffle_paper_policy_only',False):
+                    if not manifest_sha or any(e['checkpoint_manifest_sha256']!=manifest_sha for e in offline['episodes']):
+                        raise RuntimeError('Missing or mismatched checkpoint manifest in traces')
+                    result['checkpoint_manifest_sha256']=manifest_sha
                 verify_trace_contract(offline,bool(getattr(args,'waffle_paper_policy_only',False)),
                                       getattr(args,'waffle_tracking_contract',None),
                                       getattr(args,'waffle_action_contract',None),

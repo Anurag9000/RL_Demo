@@ -556,9 +556,12 @@ class GazeboVecEnv(VecEnv):
             p=Path(path) if path else None
             return hashlib.sha256(p.read_bytes()).hexdigest() if p is not None and p.is_file() else ''
         profile_path=getattr(args,'waffle_fidelity_profile',None)
+        checkpoint_path=getattr(args,'load_path',None)
+        manifest_path=Path(checkpoint_path).resolve().parent.parent/'run_args.json' if checkpoint_path else None
         self.eval_hashes={
             'profile_sha256':file_sha(profile_path),
             'checkpoint_sha256':file_sha(getattr(args,'load_path',None)),
+            'checkpoint_manifest_sha256':file_sha(manifest_path),
             'detector_sha256':file_sha(getattr(args,'waffle_detector_weights',None)),
             'model_sdf_sha256':file_sha(getattr(args,'waffle_gazebo_model',None)),
             'worker_sha256':file_sha(getattr(args,'waffle_gazebo_worker',None)),
@@ -712,6 +715,7 @@ class GazeboVecEnv(VecEnv):
                 waffle_transport_contract=np.asarray(getattr(self.args,'waffle_transport_contract','')),
                 profile_sha256=np.asarray(self.eval_hashes['profile_sha256']),
                 checkpoint_sha256=np.asarray(self.eval_hashes['checkpoint_sha256']),
+                checkpoint_manifest_sha256=np.asarray(self.eval_hashes['checkpoint_manifest_sha256']),
                 detector_sha256=np.asarray(self.eval_hashes['detector_sha256']),
                 model_sdf_sha256=np.asarray(self.eval_hashes['model_sdf_sha256']),
                 worker_sha256=np.asarray(self.eval_hashes['worker_sha256']),

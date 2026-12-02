@@ -26,6 +26,10 @@ def main():
         stored_hash=str(trace['checkpoint_sha256'].item())
         actual_hash=hashlib.sha256(checkpoint.read_bytes()).hexdigest()
         if stored_hash!=actual_hash:raise ValueError('Trace and checkpoint hashes differ')
+        stored_manifest=str(trace['checkpoint_manifest_sha256'].item()) if 'checkpoint_manifest_sha256' in trace else ''
+        actual_manifest=hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        if stored_manifest and stored_manifest!=actual_manifest:
+            raise ValueError('Trace and checkpoint manifest hashes differ')
         for key in ('waffle_paper_policy_only','waffle_tracking_contract','waffle_action_contract',
                     'waffle_attention_contract','waffle_observation_contract','waffle_transport_contract'):
             value=trace[key].item() if key in trace else None
@@ -64,6 +68,7 @@ def main():
             outputs.append(action[0].cpu().numpy())
     output=np.asarray(outputs);diff=np.abs(output-expected)
     result=dict(scenario_id=scenario,steps=steps,checkpoint_sha256=actual_hash,
+                checkpoint_manifest_sha256=actual_manifest,manifest_verified=bool(stored_manifest),
                 max_abs_latent_error=float(diff.max()),matched=bool(np.allclose(output,expected,rtol=1e-5,atol=1e-6)),
                 note='CPU replay of saved actor inputs; does not replay Gazebo, perception or physical ROS.')
     if opts.output:publish_json(opts.output,result)
