@@ -1,0 +1,25 @@
+{
+  "source_profile_sha256": "c0ce5ce44fb6884e674d525f93046753206c688998fc1d3f2d87b34bb66adcb7",
+  "mixed_profile_sha256": "9b7267d413f37c52a758a67400698024e51c68d710c72004aa8ea7863545b97c",
+  "validation_result_sha256": "6cfb91d1188217b1d3cebc7090556e6c049ed81eed72ad7529beb8952cc05783",
+  "scale": 0.2,
+  "source_cases": {
+    "train": 500,
+    "validation": 500,
+    "test": 500
+  },
+  "derived_cases": {
+    "train": 1000,
+    "validation": 500,
+    "test": 500
+  },
+  "heldout_scenarios_unchanged": true,
+  "smoke_train_case": "randomized-train-0279__slow_0.2",
+  "smoke_training_updates": 1,
+  "smoke_training_transitions": 4,
+  "validation_case": "randomized-validation-0254",
+  "validation_outcomes": {
+    "Collision": 1
+  },
+  "note": "Illustrative, unmeasured speed hypothesis; no performance conclusion."
+}

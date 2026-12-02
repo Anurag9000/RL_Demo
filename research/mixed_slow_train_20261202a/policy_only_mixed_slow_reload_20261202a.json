@@ -1,0 +1,205 @@
+{
+  "waffle_paper_policy_only": true,
+  "waffle_reward_contract": "paper_eq3_timeout_v2",
+  "checkpoint_reward_contract": "paper_eq3_timeout_v2",
+  "waffle_tracking_contract": "nearest_v1",
+  "waffle_action_contract": "signed_tanh_v1",
+  "waffle_attention_contract": "no_visible_zero_v1",
+  "waffle_observation_contract": "reuse_fresh_v1",
+  "waffle_transport_contract": "raw_v1",
+  "episodes": 1,
+  "outcomes": {
+    "Collision": 1
+  },
+  "success_rate": 0.0,
+  "collision_rate": 1.0,
+  "timeout_rate": 0.0,
+  "mean_reward": -27.4290771484375,
+  "seed": 425,
+  "gate_intervention_fraction": 0.0,
+  "backend": "gazebo",
+  "transitions_per_sec": 1.626988170515099,
+  "counted_transitions": 5,
+  "elapsed_s": 3.073163093999028,
+  "success_ci95": [
+    0.0,
+    0.7934506856227626
+  ],
+  "collision_ci95": [
+    0.20654931437723745,
+    1.0
+  ],
+  "scene_split": "validation",
+  "perception_count_definition": "Counts are decision observations per episode, including the initial observation and excluding the unused terminal observation; reuse counts repeated but fresh observations; overflow counts observations with more detections than slots or unresolved tracker overflow.",
+  "total_observation_fault_frames": 0,
+  "episodes_with_observation_fault_frames": 0,
+  "total_observation_reuse_frames": 0,
+  "episodes_with_observation_reuse_frames": 0,
+  "total_detection_overflow_frames": 0,
+  "episodes_with_detection_overflow_frames": 0,
+  "unique_scenarios": 1,
+  "episode_metrics": [
+    {
+      "success": false,
+      "path_m": 0.04296593368053436,
+      "time_s": 1.25,
+      "rotation_rad": 0.028095480054616928,
+      "min_human_clearance_m": -0.06044023111462593,
+      "min_wall_clearance_m": 1.5571403503417969,
+      "intrusion_s": 1.25,
+      "gate_fraction": 0.0,
+      "straight_line_spl": 0.0,
+      "final_goal_distance_m": 1.4507708549499512,
+      "reward_components": [
+        {
+          "base": 0.007701876573264599,
+          "forecast": -0.0
+        },
+        {
+          "base": 0.01908853091299534,
+          "forecast": -0.0
+        },
+        {
+          "base": 0.02183297462761402,
+          "forecast": -2.5
+        },
+        {
+          "base": 0.022298473864793777,
+          "forecast": -5.0
+        },
+        {
+          "base": -20.0,
+          "forecast": 0.0
+        }
+      ],
+      "base_reward_sum": -19.929078144021332,
+      "forecast_reward_sum": -7.5,
+      "worker_contact": false,
+      "worker_tilt": false,
+      "observation_fault_frames": 0,
+      "observation_reuse_frames": 0,
+      "detection_overflow_frames": 0,
+      "outcome": 2,
+      "scenario_family": "legacy",
+      "human_envelope_overlap": true,
+      "wall_envelope_overlap": false,
+      "paper_itr": 1.0,
+      "paper_itr_percent": 100.0,
+      "paper_sd_m": 0.7802472407706952,
+      "paper_intrusion_steps": 5,
+      "paper_episode_steps": 5,
+      "paper_sd_sum_m": 3.901236203853476,
+      "paper_sd_count": 5,
+      "scenario_id": "randomized-validation-0254"
+    }
+  ],
+  "mean_path_m": 0.04296593368053436,
+  "mean_time_s": 1.25,
+  "mean_rotation_rad": 0.028095480054616928,
+  "mean_intrusion_s": 1.25,
+  "mean_straight_line_spl": 0.0,
+  "mean_final_goal_distance_m": 1.4507708549499512,
+  "mean_all_episode_path_m": 0.04296593368053436,
+  "mean_all_episode_time_s": 1.25,
+  "paper_sr_percent": 0.0,
+  "paper_cr_percent": 100.0,
+  "paper_tr_percent": 0.0,
+  "successful_episode_count": 0,
+  "paper_nt_success_only_s": null,
+  "paper_pl_success_only_m": null,
+  "paper_navigation_metric_definition": "NT and PL are mean simulated time and Gazebo truth path length over successful episodes only; both are null when there are no successes. mean_time_s and mean_path_m retain all-outcome means.",
+  "p05_min_human_clearance_m": -0.06044023111462593,
+  "p05_min_wall_clearance_m": 1.5571403503417969,
+  "gate_episode_fraction": 0.0,
+  "collision_signals": {
+    "worker_contact": 0,
+    "worker_tilt": 0,
+    "human_envelope_overlap": 1,
+    "wall_envelope_overlap": 0
+  },
+  "worker_contact_includes_tilt": true,
+  "scenario_families": {
+    "legacy": {
+      "episodes": 1,
+      "success_rate": 0.0,
+      "collision_rate": 1.0,
+      "p05_min_human_clearance_m": -0.06044023111462593,
+      "p05_min_wall_clearance_m": 1.5571403503417969,
+      "mean_paper_itr": 1.0,
+      "mean_straight_line_spl": 0.0
+    }
+  },
+  "mean_paper_itr": 1.0,
+  "paper_sd_intrusion_steps": 5,
+  "mean_paper_sd_m": 0.7802472407706952,
+  "paper_metric_definition": "ITR is the unweighted mean across episodes of each episode fraction whose robot center intrudes into any human ground-truth position from t+1 through t+5; SD is the pooled mean current-time closest-human center distance over intrusion timesteps.",
+  "checkpoint_manifest_sha256": "46250f73285a760b8b74c42783940def5439e33a91dd157f285a04acdb315e34",
+  "policy_action_trace_verified": true,
+  "policy_observation_trace_verified": true,
+  "observation_age_s": [
+    {
+      "scenario_id": "randomized-validation-0254",
+      "decision_steps": 5,
+      "fault_frames": 0,
+      "reused_frames": 0,
+      "usable_timestamp_frames": 5,
+      "mean_age_s": 0.12,
+      "max_age_s": 0.19999999999999996,
+      "future_timestamp_frames": 0,
+      "verified": true,
+      "forecast_age_comparison": {
+        "matched_forecasts": 12,
+        "raw_ade_sum_m": 2.3165051833114387,
+        "raw_fde_sum_m": 3.6639245268459053,
+        "aligned_ade_sum_m": 2.1250718052705566,
+        "aligned_fde_sum_m": 3.5180332911709753,
+        "forecast_points_extrapolated": 12
+      }
+    }
+  ],
+  "forecast_age_comparison_definition": "Diagnostic only: match visible tracks to same-tick world truth, compare raw GST with time-shifted GST using linear interpolation and constant-velocity extrapolation beyond its horizon; localization error is included.",
+  "forecast_quality": {
+    "truth_samples": 20,
+    "visible_tracks": 20,
+    "matched_tracks": 20,
+    "slot_identity_switches": 0,
+    "matched_gst_forecasts": 12,
+    "paired_forecasts": 12,
+    "gst_ade_sum_m": 2.3165051862597466,
+    "gst_fde_sum_m": 3.663924489170313,
+    "cv_ade_sum_m": 2.385021395981312,
+    "cv_fde_sum_m": 3.904787689447403,
+    "persistence_ade_sum_m": 5.367380894720554,
+    "persistence_fde_sum_m": 8.496039092540741,
+    "match_distance_m": 0.5,
+    "frame_definition": "Tracks and forecasts are in odometry coordinates compared to world-frame truth. Odometry is initialized from the scenario start pose; accumulated localization error contributes to matching and forecast error.",
+    "gst_ade_m": 0.1930420988549789,
+    "gst_fde_m": 0.30532704076419276,
+    "cv_ade_m": 0.19875178299844265,
+    "cv_fde_m": 0.3253989741206169,
+    "persistence_ade_m": 0.4472817412267129,
+    "persistence_fde_m": 0.7080032577117285
+  },
+  "mean_paper_itr_percent": 100.0,
+  "paper_trace_dir": "/home/rl-group4/waffle_runs/RL_Demo-20261126T161914Z/evaluations/policy_only_mixed_slow_reload_20261202a_traces",
+  "paper_trace_count": 1,
+  "paper_trace_offline_verification": {
+    "passed": true,
+    "mean_episode_itr": 1.0,
+    "pooled_sd_m": 0.7802472407706952,
+    "intrusion_steps": 5,
+    "episode_steps": 5
+  },
+  "forecast_mode": "gst",
+  "gst_identity": {
+    "args_sha256": "bd979d84b241dbb4db1f3e0b8457940ea7cd92fc1369e1f42ccabc22bb35ff1e",
+    "weights_sha256": "0f176bd724fdd3b16faeff02efdba43321e3a00719b277f05683711ad42657f2"
+  },
+  "checkpoint_gst_identity": {
+    "args_sha256": "bd979d84b241dbb4db1f3e0b8457940ea7cd92fc1369e1f42ccabc22bb35ff1e",
+    "weights_sha256": "0f176bd724fdd3b16faeff02efdba43321e3a00719b277f05683711ad42657f2"
+  },
+  "gazebo_image_id": "66ee9e89ae6d6d91e9e9241408a4ef3eb91f73cf6a2d374fdbd41ba4765d1299",
+  "random_goal_contract": "persistent_v1",
+  "checkpoint_random_goal_contract": "persistent_v1"
+}
