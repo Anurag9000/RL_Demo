@@ -4,7 +4,11 @@
   "human_preferred_speeds_mps": [0.1, 0.2, 0.3, 0.5],
   "episode_limits_seconds": [250, 500, 100, 50, 200, 150, 300],
   "simulation_step_seconds": 0.5,
-  "robot_speed_cap_mps": 0.1,
+  "robot_preferred_speed_mps": 0.1,
+  "robot_hardware_max_speed_mps": 0.26,
+  "robot_hardware_max_yaw_rate_radps": 1.82,
+  "robot_radius_m": 0.208,
+  "simulator_backend": "arena_flatland",
   "run_count": 28,
   "concurrency_limit": null,
   "runs": [

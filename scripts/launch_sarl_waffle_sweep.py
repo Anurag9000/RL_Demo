@@ -25,6 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--backend", choices=("arena_flatland", "gazebo"), default="arena_flatland")
     parser.add_argument("--seed", type=int, default=457)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -46,6 +47,7 @@ def main():
         command = [sys.executable, str(TRAINER), "--run-root", str(root),
                    "--output", str(output), "--seed", str(args.seed),
                    "--device", args.device, "--human-speed", str(human),
+                   "--backend", args.backend,
                    "--episode-limit", str(limit), "--time-step",
                    str(matrix["simulation_step_seconds"]), "--disable-gate"]
         launches.append((run_id, command, logs / f"{run_id}.log"))

@@ -1,0 +1,342 @@
+"""Adapter that runs the existing LM-SARL trainer on Arena-Rosnav Flatland.
+
+Arena provides Box2D motion, the Waffle Pi model, LaserScan, odometry, goals,
+and reset services. LM-SARL receives only odometry and DR-SPAAM/Kalman tracks;
+scene state is used only to place the episode and dynamic pedestrians.
+"""
+import json
+import math
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import time
+
+import numpy as np
+
+from crowd_sim.envs.utils.action import ActionXY
+from crowd_sim.envs.utils.info import Collision, Danger, Nothing, ReachGoal, Timeout
+from crowd_sim.envs.utils.state import FullState, JointState, ObservableState
+from sarl_waffle.observation import joint_state
+from waffle_pi.detector_engine import DetectorEngine
+from waffle_pi.scan_geometry import ScanGeometry
+from waffle_pi.tracking import Tracker
+
+
+class PaperArenaFlatland:
+    """PaperGazebo-compatible runner backed by the pinned Arena Flatland env."""
+
+    def __init__(self, config, args, device, output, scenarios, robot):
+        self.output = Path(output)
+        self.output.mkdir(parents=True, exist_ok=True)
+        self._start_isolated_arena()
+        try:
+            import rospy
+            import rospkg
+            from geometry_msgs.msg import Pose2D
+            from rl_agent.envs.flatland_gym_env import FlatlandEnv
+        except ImportError as exc:
+            self._stop_arena()
+            raise RuntimeError(
+                "Arena backend requires the pinned Arena catkin workspace, ROS Noetic, "
+                "and its Python dependencies to be sourced"
+            ) from exc
+
+        self.rospy = rospy
+        self.Pose2D = Pose2D
+        self.cfg, self.args, self.robot = config, args, robot
+        self.scenarios = scenarios
+        self.time_limit = float(config.env.time_limit)
+        self.time_step = float(config.env.time_step)
+        self.global_time = 0.0
+        self.case_size = {"val": 100, "test": 500}
+        self.current = None
+        self.human_radius = float(config.humans.radius)
+        self.track_slots = max(5, int(config.sim.human_num))
+        self.tracker = Tracker(self.track_slots)
+
+        # Keep Arena's physics at 0.01 s and its 10 Hz scan. The SARL control
+        # interval is the configured sweep interval, implemented by stepping
+        # the world for that duration while holding the action.
+        if not math.isclose(1.0 / self.time_step, round(1.0 / self.time_step), rel_tol=0, abs_tol=1e-8):
+            raise ValueError("Arena control interval must divide one second exactly")
+        rospy.set_param("/train_mode", True)
+        rospy.set_param("/robot_action_rate", 1.0 / self.time_step)
+        rospy.set_param("/model", "waffle_pi")
+        rospy.set_param("/task_mode", "scenario")
+
+        arena = Path(rospkg.RosPack().get_path("simulator_setup"))
+        drl = Path(rospkg.RosPack().get_path("arena_local_planner_drl"))
+        self.scenario_file = self.output / "arena_scenario.json"
+        self.scenario_file.parent.mkdir(parents=True, exist_ok=True)
+        self.scenario_file.write_text(json.dumps({"scenarios": [self._empty_scenario()]}) + "\n")
+        self.model_dir = self.output / "arena_models"
+        self.model_dir.mkdir(parents=True, exist_ok=True)
+        paths = {
+            "robot_setting": str(arena / "robot" / "waffle_pi.model.yaml"),
+            "robot_as": str(drl / "configs" / "default_settings_waffle_pi.yaml"),
+            "scenario": str(self.scenario_file),
+        }
+        max_steps = int(math.ceil(self.time_limit / self.time_step)) + 2
+        try:
+            self.env = FlatlandEnv(
+                "", "rule_00", False, goal_radius=0.25,
+                max_steps_per_episode=max_steps, train_mode=True,
+                task_mode="scenario", PATHS=paths, curr_stage=0,
+            )
+        except Exception:
+            self._stop_arena()
+            raise
+        if type(self.env.task).__name__ != "ScenerioTask":
+            raise RuntimeError("Pinned Arena checkout did not create its expected scenario task")
+        self.obstacles = self.env.task.obstacles_manager
+        self.robot_manager = self.env.task.robot_manager
+        self._next_case = None
+        self.env.task = _PaperTask(self)
+
+        self.engine = None
+        self.geometry = None
+        self.detector = config.fidelity["detector"]
+        self.engine_args = args
+        self.device = device
+
+    @staticmethod
+    def _empty_scenario():
+        return {
+            "scene_name": "empty_bootstrap", "repeats": 2,
+            "dynamic_obstacles": {}, "static_obstacles": {},
+            "robot": {"start_pos": [0.0, 0.0, 0.0], "goal_pos": [1.0, 0.0, 0.0]},
+            "watchers": {},
+        }
+
+    def _start_isolated_arena(self):
+        """Start one headless ROS master and Arena world for this training run."""
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        os.environ["ROS_MASTER_URI"] = "http://127.0.0.1:%d" % port
+        os.environ["ROS_HOSTNAME"] = "127.0.0.1"
+        self._roslaunch_log = (self.output / "arena_roslaunch.log").open("w")
+        command = [
+            "roslaunch", "-p", str(port), "arena_bringup", "start_arena_flatland.launch",
+            "model:=waffle_pi", "train_mode:=true", "show_viz:=false", "use_rviz:=false",
+            "map_file:=map_empty", "enable_pedsim:=false",
+        ]
+        try:
+            self.roslaunch = subprocess.Popen(
+                command, stdout=self._roslaunch_log, stderr=subprocess.STDOUT,
+                env=os.environ.copy(), start_new_session=True,
+            )
+        except OSError as exc:
+            self._roslaunch_log.close()
+            raise RuntimeError("roslaunch is unavailable; source/build the pinned Arena Noetic workspace") from exc
+        deadline = time.monotonic() + 180.0
+        try:
+            import rospy
+            while time.monotonic() < deadline:
+                if self.roslaunch.poll() is not None:
+                    raise RuntimeError("Arena roslaunch exited; see arena_roslaunch.log")
+                try:
+                    rospy.wait_for_service("/static_map", timeout=2.0)
+                    rospy.wait_for_service("/step_world", timeout=2.0)
+                    return
+                except Exception:
+                    time.sleep(0.5)
+            raise TimeoutError("Arena did not expose /static_map and /step_world within 180 seconds")
+        except Exception:
+            self._stop_arena()
+            raise
+
+    def _human_model(self, index, person):
+        """Create a two-leg Flatland pedestrian moved by Arena's Tween2 plugin."""
+        import yaml
+
+        name = "ped_%02d" % index
+        start = [float(person["start"][0]), float(person["start"][1]), 0.0]
+        goal = person["waypoints"][0]
+        waypoint = [float(goal[0]) - start[0], float(goal[1]) - start[1], 0.0]
+        # Two 0.13 m legs separated by 0.30 m give LiDAR a pedestrian-like
+        # two-return shape, instead of a single opaque disk.
+        document = {
+            "bodies": [
+                {"name": "base", "pose": [0, 0, 0], "type": "dynamic",
+                 "color": [0.5, 0.3, 0.2, 1.0],
+                 "footprints": [{"type": "circle", "radius": 0.01, "center": [0, 0],
+                                 "density": 1, "layers": ["all"], "collision": False}]},
+                {"name": "left_leg", "pose": [0, 0.15, 0], "type": "dynamic",
+                 "color": [0.5, 0.3, 0.2, 1.0],
+                 "footprints": [{"type": "circle", "radius": 0.13,
+                                 "center": [0, 0], "density": 1, "friction": 0.1,
+                                 "restitution": 0, "layers": ["all"], "collision": True}]},
+                {"name": "right_leg", "pose": [0, -0.15, 0], "type": "dynamic",
+                 "color": [0.5, 0.3, 0.2, 1.0],
+                 "footprints": [{"type": "circle", "radius": 0.13,
+                                 "center": [0, 0], "density": 1, "friction": 0.1,
+                                 "restitution": 0, "layers": ["all"], "collision": True}]},
+            ],
+            "plugins": [{
+                "type": "Tween2", "name": "Tween2 Plugin",
+                "linear_velocity": float(person["speed"]),
+                "move_to_start_pos_topic": "/obstacle_%s_00/move_to_start_pos" % name,
+                "waypoints": [waypoint], "is_waypoint_relative": True,
+                "mode": "yoyo", "body": "base", "trigger_zones": [],
+                "robot_odom_topic": "/odom",
+            }],
+        }
+        path = self.model_dir / (name + ".model.yaml")
+        path.write_text(yaml.safe_dump(document, sort_keys=False))
+        return path, start
+
+    def _reset_episode(self):
+        case = self._next_case
+        if case is None:
+            raise RuntimeError("Arena reset has no generated episode case")
+        self.obstacles.remove_obstacles()
+        self.robot_manager.set_start_pos_goal_pos(
+            self.Pose2D(*[float(v) for v in case["robot_start"]]),
+            self.Pose2D(float(case["robot_goal"][0]), float(case["robot_goal"][1]), 0.0),
+        )
+        for index, person in enumerate(case["humans"]):
+            model, start = self._human_model(index, person)
+            before = len(self.obstacles.obstacle_name_list)
+            self.obstacles.register_obstacles(1, str(model), start)
+            if len(self.obstacles.obstacle_name_list) != before + 1:
+                raise RuntimeError("Arena failed to spawn pedestrian model %d" % index)
+        return {"scenario_id": case["id"]}
+
+    def _ensure_detector(self, scan):
+        if self.engine is not None:
+            return
+        self.geometry = ScanGeometry.from_metadata(
+            len(scan.ranges), float(scan.angle_min), float(scan.angle_max), float(scan.angle_increment)
+        )
+        settings = self.detector
+        weights = getattr(self.engine_args, "waffle_detector_weights", None)
+        if not weights:
+            raise ValueError("--waffle-detector-weights is required for Arena SARL observations")
+        self.engine = DetectorEngine(
+            weights, settings["model"], str(self.device), settings["stride"],
+            settings["confidence"], settings["max_range"], self.geometry,
+        )
+
+    def _observe(self):
+        collector = self.env.observation_collector
+        scan = collector._scan
+        pose = collector._robot_pose
+        twist = collector._robot_vel
+        if len(scan.ranges) == 0 or not math.isfinite(float(collector._scan_stamp)):
+            raise RuntimeError("Arena has not produced a timestamped LaserScan")
+        self._ensure_detector(scan)
+        stamp = float(collector._scan_stamp)
+        try:
+            local = self.engine.detect(scan.ranges, float(scan.range_min), float(scan.range_max))
+            theta = float(pose.theta)
+            c, s = math.cos(theta), math.sin(theta)
+            world = local @ np.asarray([[c, -s], [s, c]], dtype=np.float32)
+            world += np.asarray([float(pose.x), float(pose.y)], dtype=np.float32)
+            self.tracker.update(world, stamp)
+            if self.tracker.overflow:
+                self.tracker = Tracker(self.track_slots)
+                self.engine.reset()
+        except ValueError:
+            self.tracker = Tracker(self.track_slots)
+            self.engine.reset()
+
+        # ROS odometry twists are body-frame measurements; SARL's FullState
+        # uses world-frame velocities.
+        vx_body, vy_body = float(twist.linear.x), float(twist.linear.y)
+        theta = float(pose.theta)
+        vx = vx_body * math.cos(theta) - vy_body * math.sin(theta)
+        vy = vx_body * math.sin(theta) + vy_body * math.cos(theta)
+        goal = collector._subgoal
+        robot_node = np.asarray([
+            pose.x, pose.y, self.cfg.robot.radius, goal.x, goal.y,
+            self.cfg.robot.v_pref, theta,
+        ], dtype=np.float32)
+        observation = {
+            "robot_node": robot_node,
+            "temporal_edges": np.asarray([vx, vy], dtype=np.float32),
+            "visible_masks": self.tracker.seen.copy(),
+        }
+        self.current = joint_state(observation, self.tracker, self.human_radius)
+        return self.current
+
+    def reset(self, phase):
+        case = self.scenarios.generate(phase)
+        self._next_case = case
+        if self.engine is not None:
+            self.engine.reset()
+        self.tracker = Tracker(self.track_slots)
+        self.global_time = 0.0
+        self.env.reset()
+        return self._observe()
+
+    def step(self, action):
+        if self.global_time >= self.time_limit - 1.0:
+            return self.current, 0.0, True, Timeout()
+        v, w = float(action.v), float(action.r) / self.time_step
+        _, _, done, arena_info = self.env.step(np.asarray([v, w], dtype=np.float32))
+        self.global_time += self.time_step
+        state = self._observe()
+
+        # Preserve SARL's upstream terminal classes and shaping. Arena provides
+        # physical collision/goal detection, while humans remain policy-visible
+        # only through LiDAR detections and the tracker.
+        reason = arena_info.get("done_reason") if isinstance(arena_info, dict) else None
+        if done and reason == 1:
+            return state, -0.25, True, Collision()
+        if done and reason == 2:
+            return state, 1.0, True, ReachGoal()
+        if done:
+            return state, 0.0, True, Timeout()
+        if self.global_time >= self.time_limit:
+            return state, 0.0, True, Timeout()
+        clearances = [
+            math.hypot(h.px - state.self_state.px, h.py - state.self_state.py)
+            - h.radius - state.self_state.radius
+            for h in state.human_states
+        ]
+        clearance = min(clearances, default=float("inf"))
+        if clearance < 0.2:
+            return state, (clearance - 0.2) * 0.5 * self.time_step, False, Danger(clearance)
+        return state, 0.0, False, Nothing()
+
+    def onestep_lookahead(self, action):
+        policy = self.robot.policy
+        own = policy.propagate(self.current.self_state, action)
+        humans = [policy.propagate(h, ActionXY(h.vx, h.vy)) for h in self.current.human_states]
+        reward = policy.compute_reward(own, humans)
+        return humans, reward, False, Nothing()
+
+    def close(self):
+        close = getattr(self.env, "close", None)
+        if close:
+            close()
+        self._stop_arena()
+
+    def _stop_arena(self):
+        proc = getattr(self, "roslaunch", None)
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGINT)
+                proc.wait(timeout=20)
+            except Exception:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    proc.wait(timeout=10)
+                except Exception:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+        log = getattr(self, "_roslaunch_log", None)
+        if log is not None and not log.closed:
+            log.close()
+
+
+class _PaperTask:
+    """Use Arena's real map, spawn, move, and delete services per SARL case."""
+    def __init__(self, owner):
+        self.owner = owner
+
+    def reset(self):
+        return self.owner._reset_episode()

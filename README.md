@@ -27,6 +27,8 @@ We demonstrate that our method enables the robot to achieve good navigation perf
 
 The primary new training path is the official ROBOTIS Waffle Pi Gazebo Harmonic model, native differential-drive wheel control, real simulated LDS scans, shared DR-SPAAM/tracking, and the original frozen GST + recurrent attention PPO. See **[Gazebo setup, qualification, training and deployment guide](docs/GAZEBO_TRAINING.md)** before running. Native simulator validation and physical calibration are required; no real-world performance result is claimed. The earlier lightweight tensor backends remain opt-in experimental baselines ([WAFFLE_PI.md](docs/WAFFLE_PI.md)). The original paper setup below is retained for reproducibility.
 
+For the original paper's custom LM-SARL runs, [Arena-Rosnav `noetic-devel` with Flatland](docs/ARENA_FLATLAND_BACKEND.md) is the default simulator backend. It uses the upstream TurtleBot3 Waffle Pi model (`waffle_pi`) in an isolated ROS Noetic container; pass `--backend gazebo` to select the existing Gazebo implementation.
+
 ## Setup
 1. In a conda environment or virtual environment with Python 3.x, install the required python package
 ```

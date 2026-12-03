@@ -1,0 +1,15 @@
+.git
+**/.git
+research
+mission/records
+CrowdNav_Sim2Real_Turtlebot
+gst_updated
+trained_models
+figures
+tests
+*.mp4
+*.mkv
+*.avi
+*.pt
+*.pth
+*.ckpt

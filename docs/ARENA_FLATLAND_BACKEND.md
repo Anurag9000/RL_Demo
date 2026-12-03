@@ -1,10 +1,11 @@
 # Arena-Rosnav Flatland backend (TurtleBot3 Waffle Pi)
 
-This checkout vendors the original `ignc-research/arena-rosnav` repository as a
-Git submodule at `third_party/arena-rosnav`, on `noetic-devel`. The checked-in
-submodule pointer is the upstream commit
-`3b7a80c4bad4511406afb52443b856c510f6bc53`. It is an additional simulator
-backend; the existing Gazebo worker and Gazebo training path remain available.
+This checkout vendors the original [`ignc-research/arena-rosnav`](https://github.com/ignc-research/arena-rosnav)
+repository as a Git submodule at `third_party/arena-rosnav`, on `noetic-devel`.
+The checked-in submodule pointer is upstream commit
+`3b7a80c4bad4511406afb52443b856c510f6bc53`. Arena Flatland is now the default
+backend for `scripts/train_sarl_waffle.py`; pass `--backend gazebo` to retain
+the prior Gazebo path.
 
 ## Exact model and launch
 
@@ -25,30 +26,69 @@ roslaunch arena_bringup start_arena_flatland.launch \
   model:=waffle_pi train_mode:=true show_viz:=false use_rviz:=false
 ```
 
-The upstream launch sets a 0.01 s physics step, 10 Hz LiDAR, and a 10 Hz
-action-frequency default. Its source comment recommends
-`step_size * laser_update_rate == 1`. Keep the requested experiment interval
-(including 0.5 s) at the policy/control layer by holding each action across
-multiple simulator steps; do not set Box2D's physics step to 0.5 s. Any change
-to action holding must be represented in the run manifest.
+The upstream launch sets a 0.01 s physics step and 10 Hz LiDAR; its source
+comment recommends `step_size * laser_update_rate == 1`. The adapter sets
+`robot_action_rate` from each run's policy interval. For the configured 0.5 s
+interval, it holds each command while Flatland advances 50 physics substeps.
+The run manifest records both intervals. Do not set Box2D's physics step to
+0.5 s.
 
 ## SARL integration boundary
 
-Arena's `FlatlandEnv` is a Gym environment that supplies laser/goal observations
-and Arena reward/task semantics. Our `scripts/train_sarl_waffle.py` expects the
-custom LM-SARL state assembled from odometry plus DR-SPAAM human tracks, our
-existing reward/timeout behavior, and our ORCA scenario generator. Swapping
-only the ROS launch command would therefore **not** preserve the current SARL
-experiment. Keep the policy implementation, optimizer, and checkpoint format
-unchanged when adding an Arena environment adapter; do not substitute Arena's
-Stable-Baselines3 trainer or its bundled SARL-Star implementation.
+`sarl_waffle/arena_flatland_env.py` wraps Arena's Gym environment behind the
+same reset/step/state contract used by the SARL `Explorer`. The value network,
+SARL action enumeration, ORCA demonstration expert, replay format, optimizer,
+and checkpoint schema are unchanged. The adapter maps Arena's measured odometry
+and scan through DR-SPAAM and the existing Kalman tracker; LM-SARL sees only
+robot pose/velocity, goal, and tracked people. It does not read Flatland world
+truth. Actions are clipped by the preimplemented model's 0.26 m/s and 1.82
+rad/s limits, with the model's 0.208 m footprint.
 
-The pinned upstream source and exact headless Waffle Pi launch are now part of
-the repository. The custom SARL-to-Arena adapter still needs implementation
-and a Noetic runtime smoke before `arena_flatland` can be selected by the SARL
-trainer or used for training. Until then, SARL training continues to use the
-explicit Gazebo backend. No training job was launched by this source
-integration, and no speedup has been measured.
+The Arena branch's preconfigured Waffle Pi has a 3.5 m, 360-degree LiDAR and
+differential drive. That upstream model does not include a camera sensor; the
+existing SARL policy also does not consume camera frames.
+
+For each episode, the adapter uses the existing SARL crossing scenario
+generator, resets Arena's robot pose/goal, and spawns five moving two-leg
+Flatland pedestrians at the requested preferred speed. Their routes are
+scripted yoyo paths driven by Arena's Tween2 plugin; they do not run the
+original paper's interactive ORCA human policy. The SARL expert and policy
+still receive only detector/tracker output. Arena's reward is used to identify
+physical collision, success, and timeout; SARL's existing reward shaping is
+retained.
+
+Each training process starts its own headless `roslaunch` and selects an
+ephemeral ROS master port, so independent sweep processes do not share ROS
+world state. The simulator is CPU-based; detector/policy inference uses the
+requested PyTorch device. No training jobs are launched by the integration.
+
+## Isolated Noetic image
+
+Build from the repository root on a machine with Podman or Docker:
+
+```bash
+podman build -f Containerfile.arena-noetic -t rl-demo-arena-noetic .
+```
+
+The image builds the pinned Arena checkout and its `.rosinstall` dependencies,
+then installs Python 3.8-compatible SARL, DR-SPAAM, and CUDA-enabled PyTorch
+dependencies. For an evaluation run, mount the run root at the same absolute
+path inside the container, expose the selected GPU, and invoke:
+
+```bash
+podman run --rm --network host --ipc host --device nvidia.com/gpu=all \
+  -v /path/to/waffle_runs/RL_Demo:/path/to/waffle_runs/RL_Demo:Z \
+  rl-demo-arena-noetic python3 /opt/rl-demo/scripts/train_sarl_waffle.py \
+  --backend arena_flatland --run-root /path/to/waffle_runs/RL_Demo \
+  --output /path/to/waffle_runs/RL_Demo/experiments/arena_probe \
+  --probe-steps 2 --device cuda:0 --human-speed 0.2 \
+  --episode-limit 50 --time-step 0.5
+```
+
+The detector checkpoint is expected at
+`<run-root>/models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth`. Probe mode exercises
+reset, scan detection, tracking, SARL inference, replay construction, and one
+optimizer step; it does not count as a training run or save a policy.
 
 ## Reproducibility
 
@@ -60,5 +100,7 @@ git -C third_party/arena-rosnav rev-parse HEAD
 ```
 
 Arena-Rosnav is a legacy ROS 1 project; its upstream README says it is no longer
-actively maintained. Treat this as a reproducible legacy backend, not a
-maintained or performance-validated replacement.
+actively maintained. Treat this as a pinned legacy backend. The container
+build and runtime probe must pass before using it for the sweep. Any claimed
+speedup requires a matched Gazebo/Flatland benchmark; none is implied by the
+integration.

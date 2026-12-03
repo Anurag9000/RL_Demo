@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train the original SARL value method using native Waffle Gazebo observations."""
+"""Train the original SARL value method with Gazebo or Arena Flatland."""
 import argparse
 import importlib.util
 import json
@@ -27,22 +27,30 @@ from crowd_nav.utils.trainer import Trainer
 from crowd_sim.envs.utils.info import ReachGoal, Collision
 from sarl_waffle.expert import WaffleORCA
 from sarl_waffle.gazebo_env import PaperGazebo, RobotProxy
+from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
 
 
 def environment(run_root, output, seed, device, episode_limit=120, human_speed=1.,
-                time_step=.5, disable_gate=False):
+                time_step=.5, disable_gate=False, backend="arena_flatland"):
     profile = ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"
-    model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
-    worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
     detector = run_root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth"
     argv = ["--waffle-pi", "--waffle-native-action", "--waffle-gazebo",
             "--waffle-humans", "5", "--waffle-arena", "5", "--waffle-timeout", "120",
             "--waffle-speed", ".1", "--num-processes", "1", "--seed", str(seed),
-            "--waffle-fidelity-profile", str(profile), "--waffle-gazebo-model", str(model),
-            "--waffle-gazebo-worker", str(worker), "--waffle-detector-weights", str(detector),
+            "--waffle-fidelity-profile", str(profile), "--waffle-detector-weights", str(detector),
             "--waffle-gazebo-detector-device", str(device), "--waffle-gazebo-logs", str(output / "workers")]
+    if backend == "gazebo":
+        model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
+        worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
+        argv.extend(["--waffle-gazebo-model", str(model), "--waffle-gazebo-worker", str(worker)])
+    elif backend == "arena_flatland":
+        # Keep the SARL preference at 0.1 m/s while allowing the physical
+        # Waffle Pi model's full 0.26 m/s limit and exact 0.208 m footprint.
+        argv.extend(["--waffle-speed", ".26", "--waffle-radius", ".208"])
+    else:
+        raise ValueError("unsupported simulator backend: " + str(backend))
     args = get_args(argv)
     cfg = waffle_config.Config(args)
     # Keep the original open circle scene and human routes, not the unrelated
@@ -56,11 +64,17 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
     cfg.env.time_step = float(time_step)
     cfg.env.time_limit = episode_limit
     cfg.humans.v_pref = float(human_speed)
+    if backend == "arena_flatland":
+        cfg.robot.v_pref = .1
+        cfg.robot.radius = .208
     robot = RobotProxy(cfg.env.time_step, cfg.robot.v_pref)
     scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.humans.v_pref,
                                cfg.env.time_limit, cfg.env.time_step)
-    env = PaperGazebo(cfg, args, device, output / "workers", scenarios, robot)
-    if disable_gate:
+    if backend == "gazebo":
+        env = PaperGazebo(cfg, args, device, output / "workers", scenarios, robot)
+    else:
+        env = PaperArenaFlatland(cfg, args, device, output / "workers", scenarios, robot)
+    if disable_gate and backend == "gazebo":
         # Simulator experiment only; never applied to robot command nodes.
         env.world.guard = lambda requested: (requested, False)
     return env, robot, cfg
@@ -109,7 +123,9 @@ def main():
     parser.add_argument("--human-speed", type=float, default=1.0,
                         help="ORCA pedestrians' preferred speed in m/s")
     parser.add_argument("--time-step", type=float, default=.5,
-                        help="simulator and policy integration interval in seconds")
+                        help="policy/control interval in seconds; Arena keeps 0.01 s physics substeps")
+    parser.add_argument("--backend", choices=("arena_flatland", "gazebo"), default="arena_flatland",
+                        help="training simulator (Arena Flatland is the default; Gazebo remains available)")
     parser.add_argument("--disable-gate", action="store_true", help="disable simulated gate for comparison")
     args=parser.parse_args()
     if args.episode_limit < 2:
@@ -118,7 +134,8 @@ def main():
         raise ValueError("human speed and time step must be positive")
     root=args.run_root.resolve(strict=True)
     output=args.output.resolve()
-    if not output.is_relative_to(root / "experiments"):
+    experiment_root = root / "experiments"
+    if output != experiment_root and experiment_root not in output.parents:
         raise ValueError("output must be inside the mission experiments directory")
     output.mkdir(parents=True,exist_ok=False)
     torch.set_num_threads(1)
@@ -135,7 +152,13 @@ def main():
               "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":5000,
               "time_step":args.time_step,"episode_limit_s":args.episode_limit,
               "human_preferred_speed_mps":args.human_speed,
-              "robot_speed_mps":.1,"yaw_limit_radps":.5,
+              "robot_speed_mps":.1,"robot_hardware_max_speed_mps":.26,
+              "robot_yaw_limit_radps":1.82,
+              "simulator_backend":args.backend,
+              "robot_radius_m":.208 if args.backend == "arena_flatland" else .25,
+              "arena_physics_step_s":.01 if args.backend == "arena_flatland" else None,
+              "policy_action_interval_s":args.time_step,
+              "human_motion_model":"Arena Flatland Tween2 scripted routes" if args.backend == "arena_flatland" else "Gazebo ORCA",
               "episode_limit_reason":"paper 8m route requires at least 77.5s at 0.1m/s with 0.25m goal radius",
               "safety_gate":"disabled in simulator" if args.disable_gate else "enabled",
               "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
@@ -143,7 +166,7 @@ def main():
               "probe_steps":args.probe_steps,"status":"starting"}
     (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
-                              args.human_speed,args.time_step,args.disable_gate)
+                              args.human_speed,args.time_step,args.disable_gate,args.backend)
     policy=policy_for(cfg,device)
     expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
     try:
