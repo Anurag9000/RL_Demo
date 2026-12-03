@@ -31,6 +31,7 @@ def retain_synchronized_twist(collector):
     def process_with_twist(message):
         pose, twist = process(message)
         collector._robot_vel = twist
+        collector._paired_odom_stamp = message.header.stamp.to_sec()
         return pose, twist
 
     collector.process_robot_state_msg = process_with_twist
@@ -42,6 +43,7 @@ class PaperArenaFlatland:
     def __init__(self, config, args, device, output, scenarios, robot):
         self.output = Path(output)
         self.output.mkdir(parents=True, exist_ok=True)
+        self.room_area_m2 = float(config.fidelity["scene"]["arena_half_extent_m"]) ** 2 * 4.
         self._start_isolated_arena()
         try:
             import rospy
@@ -146,7 +148,7 @@ class PaperArenaFlatland:
         command = [
             "roslaunch", "-p", str(port), "arena_bringup", "start_arena_flatland.launch",
             "model:=waffle_pi", "train_mode:=true", "show_viz:=false", "use_rviz:=false",
-            "map_file:=map_empty", "enable_pedsim:=false",
+            "map_file:=waffle_train_%dm2" % int(round(self.room_area_m2)), "enable_pedsim:=false",
         ]
         try:
             self.roslaunch = subprocess.Popen(
@@ -263,6 +265,9 @@ class PaperArenaFlatland:
 
     def _observe(self):
         collector = self.env.observation_collector
+        # Drain all currently available matched pairs; using the oldest pair
+        # can feed observations from an earlier part of the control interval.
+        collector._first_sync_obs = False
         scan = collector._scan
         pose = collector._robot_pose
         twist = collector._robot_vel
@@ -291,7 +296,12 @@ class PaperArenaFlatland:
             "scan_beams": int(len(raw)),
             "valid_returns": int(valid.sum()),
             "nearest_return_m": float(raw[valid].min()) if valid.any() else None,
+            "scan_stamp_s": stamp,
+            "paired_odom_stamp_s": getattr(collector, "_paired_odom_stamp", None),
         }
+        if self.last_sensor_summary["paired_odom_stamp_s"] is not None:
+            self.last_sensor_summary["scan_odom_skew_s"] = abs(
+                stamp - self.last_sensor_summary["paired_odom_stamp_s"])
         try:
             local = self.engine.detect(scan.ranges, float(scan.range_min), float(scan.range_max))
             self.last_sensor_summary["detector_centers"] = int(len(local))

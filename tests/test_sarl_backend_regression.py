@@ -90,8 +90,9 @@ from sarl_waffle.arena_flatland_env import retain_synchronized_twist
 paired_twist=N(linear=N(x=.17,y=-.03)); paired_pose=N(x=1.,y=2.,theta=.5)
 collector=N(_robot_vel=None,process_robot_state_msg=lambda msg:(paired_pose,paired_twist))
 retain_synchronized_twist(collector)
-assert collector.process_robot_state_msg(object())==(paired_pose,paired_twist)
+assert collector.process_robot_state_msg(N(header=N(stamp=N(to_sec=lambda:12.5))))==(paired_pose,paired_twist)
 assert collector._robot_vel is paired_twist
+assert collector._paired_odom_stamp == 12.5
 print('PASS paired odometry twist reaches the collector')
 a=PaperScenarios(seed=1); b=PaperScenarios(seed=2)
 assert a.env.case_counter['train'] != b.env.case_counter['train']

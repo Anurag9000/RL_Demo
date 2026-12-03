@@ -47,12 +47,12 @@ class RobotProxy:
 
 
 def environment(run_root, output, seed, device, episode_limit=120, human_speed=1.,
-                time_step=.5, disable_gate=False, backend="arena_flatland"):
+                time_step=.5, disable_gate=False, backend="arena_flatland", room_area_m2=5.):
     profile = ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"
     detector = run_root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth"
     argv = ["--waffle-pi", "--waffle-native-action",
             "--waffle-humans", "5", "--waffle-arena", "5", "--waffle-timeout", "120",
-            "--waffle-speed", ".1", "--num-processes", "1", "--seed", str(seed),
+            "--waffle-speed", ".2", "--num-processes", "1", "--seed", str(seed),
             "--waffle-fidelity-profile", str(profile), "--waffle-detector-weights", str(detector),
             "--waffle-gazebo-detector-device", str(device), "--waffle-gazebo-logs", str(output / "workers")]
     if backend == "gazebo":
@@ -63,8 +63,7 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
         argv.extend(["--waffle-gazebo", "--waffle-gazebo-model", str(model),
                      "--waffle-gazebo-worker", str(worker)])
     elif backend == "arena_flatland":
-        # Keep the SARL preference at 0.1 m/s while allowing the physical
-        # Waffle Pi model's full 0.26 m/s limit and exact 0.208 m footprint.
+        # Keep the Waffle Pi preferred speed at 0.2 m/s.
         argv.extend(["--waffle-arena-flatland", "--waffle-speed", ".26",
                      "--waffle-angular-speed", "1.82", "--waffle-radius", ".208",
                      "--waffle-sensor-range", "3.5"])
@@ -74,17 +73,20 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
     cfg = waffle_config.Config(args)
     # Keep the original open circle scene and human routes, not the unrelated
     # obstacle-bank reward or waypoint dwell from the source hardware profile.
-    cfg.fidelity["scene"]["arena_half_extent_m"] = 5.
+    if room_area_m2 not in (5., 10., 15.):
+        raise ValueError("room_area_m2 must be one of 5, 10, or 15")
+    cfg.fidelity["scene"]["arena_half_extent_m"] = room_area_m2 ** 0.5 / 2.0
     cfg.fidelity["scene"]["rectangles_m"] = []
     cfg.fidelity.pop("human_dynamics", None)
     cfg.fidelity["gazebo"]["obstacle_policy"] = False
     cfg.fidelity["gazebo"]["pedestrian_waypoint_dwell_s"] = 0
     cfg.humans.radius = .3
+    cfg.robot.v_pref = .2
     cfg.env.time_step = float(time_step)
     cfg.env.time_limit = episode_limit
     cfg.humans.v_pref = float(human_speed)
     if backend == "arena_flatland":
-        cfg.robot.v_pref = .1
+        cfg.robot.v_pref = .2
         cfg.robot.radius = .208
         cfg.robot.sensor_range = 3.5
         # Arena's Waffle Pi publishes a 3.5 m scan; the older Gazebo profile
@@ -92,7 +94,8 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
         cfg.fidelity["detector"]["max_range"] = 3.5
     robot = RobotProxy(cfg.env.time_step, cfg.robot.v_pref)
     scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.humans.v_pref,
-                               cfg.env.time_limit, cfg.env.time_step, seed=seed)
+                               cfg.env.time_limit, cfg.env.time_step, seed=seed,
+                               room_area_m2=room_area_m2)
     if backend == "gazebo":
         env = PaperGazebo(cfg, args, device, output / "workers", scenarios, robot)
     else:
@@ -144,6 +147,7 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--probe-steps", type=int, default=0)
     parser.add_argument("--episode-limit", type=int, default=120)
+    parser.add_argument("--room-area-m2", type=float, choices=(5., 10., 15.), default=5.)
     parser.add_argument("--human-speed", type=float, default=1.0,
                         help="ORCA pedestrians' preferred speed in m/s")
     parser.add_argument("--time-step", type=float, default=.5,
@@ -181,9 +185,9 @@ def main():
               "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":5000,
               "time_step":args.time_step,"episode_limit_s":args.episode_limit,
               "human_preferred_speed_mps":args.human_speed,
-              "robot_speed_mps":.1,"robot_hardware_max_speed_mps":.26,
+              "robot_speed_mps":.2,"robot_hardware_max_speed_mps":.26,
               "robot_yaw_limit_radps":1.82,
-              "simulator_backend":args.backend,
+              "simulator_backend":args.backend, "room_area_m2":args.room_area_m2,
               "robot_radius_m":.208 if args.backend == "arena_flatland" else .25,
               "arena_physics_step_s":.01 if args.backend == "arena_flatland" else None,
               "policy_action_interval_s":args.time_step,
@@ -225,7 +229,7 @@ def main():
     else:
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
-                              args.human_speed,args.time_step,args.disable_gate,args.backend)
+                              args.human_speed,args.time_step,args.disable_gate,args.backend,args.room_area_m2)
     policy=policy_for(cfg,device)
     expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
     try:

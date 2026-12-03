@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Launch every configured SARL speed/timeout combination without a job cap.
+"""Launch every configured SARL speed/timeout/backend combination without a job cap.
 
-This launcher only starts jobs when invoked. Each run writes to a unique output
-directory and log. It intentionally has no worker pool or concurrency limit.
+By default each speed/timeout condition runs on both Arena Flatland and Gazebo.
+Each run writes to a unique output directory and log. It intentionally has no
+worker pool or concurrency limit.
 """
 import argparse
 import json
@@ -53,7 +54,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
-    parser.add_argument("--backend", choices=("arena_flatland", "gazebo"), default="arena_flatland")
+    parser.add_argument("--backend", choices=("both", "arena_flatland", "gazebo"), default="both",
+                        help="simulator backend(s); default runs every condition on both")
     parser.add_argument("--container-image", help="run each job inside this prepared simulator image")
     parser.add_argument("--container-runtime", default="podman")
     parser.add_argument("--gpu-passthrough", choices=("direct", "cdi"), default="direct",
@@ -62,31 +64,40 @@ def main():
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     matrix = json.loads(MATRIX.read_text())
-    if len(matrix["runs"]) != matrix["run_count"]:
-        raise ValueError("matrix run_count does not match the run list")
+    expected_per_backend = matrix["run_count_per_backend_room_area"]
+    if len(matrix["runs"]) != expected_per_backend:
+        raise ValueError("matrix per-backend run count does not match the run list")
+    if (matrix.get("backend_count", 1) * matrix["room_area_count"] * expected_per_backend
+            != matrix["run_count"]):
+        raise ValueError("matrix total run_count does not match its dimensions")
     root = args.run_root.resolve(strict=True)
     output_root = root / "experiments"
     logs = root / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     launches = []
+    backends = ("arena_flatland", "gazebo") if args.backend == "both" else (args.backend,)
     for spec in matrix["runs"]:
         human = spec["human_preferred_speed_mps"]
         limit = spec["episode_limit_seconds"]
-        run_id = f"sarl_h{slug(human)}_t{limit}_dt{slug(matrix['simulation_step_seconds'])}"
-        output = output_root / run_id
-        if output.exists():
-            raise FileExistsError(f"refusing to overwrite {output}")
-        command = [sys.executable, str(TRAINER), "--run-root", str(root),
-                   "--output", str(output), "--seed", str(args.seed),
-                   "--device", args.device, "--human-speed", str(human),
-                   "--backend", args.backend,
-                   "--episode-limit", str(limit), "--time-step",
-                   str(matrix["simulation_step_seconds"])]
-        if args.backend == "gazebo":
-            command.append("--disable-gate")
-        command = in_container(command, root, args.container_image,
-                               args.container_runtime, args.gpu_passthrough, args.device)
-        launches.append((run_id, command, logs / f"{run_id}.log"))
+        for backend in backends:
+          for area in matrix["room_areas_m2"]:
+            run_id = (f"sarl_{backend}_a{slug(area)}_h{slug(human)}_t{limit}_"
+                      f"dt{slug(matrix['simulation_step_seconds'])}")
+            output = output_root / run_id
+            if output.exists():
+                raise FileExistsError(f"refusing to overwrite {output}")
+            command = [sys.executable, str(TRAINER), "--run-root", str(root),
+                       "--output", str(output), "--seed", str(args.seed),
+                       "--device", args.device, "--human-speed", str(human),
+                       "--backend", backend,
+                       "--room-area-m2", str(area),
+                       "--episode-limit", str(limit), "--time-step",
+                       str(matrix["simulation_step_seconds"])]
+            if backend == "gazebo":
+                command.append("--disable-gate")
+            command = in_container(command, root, args.container_image,
+                                   args.container_runtime, args.gpu_passthrough, args.device)
+            launches.append((run_id, command, logs / f"{run_id}.log"))
 
     if args.dry_run:
         for run_id, command, log in launches:

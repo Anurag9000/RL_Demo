@@ -9,7 +9,7 @@ from crowd_sim.envs.utils.robot import Robot
 
 class PaperScenarios:
     def __init__(self, robot_radius=.25, robot_speed=.1, human_speed=1.,
-                 time_limit=120, time_step=.25, seed=0):
+                 time_limit=120, time_step=.25, seed=0, room_area_m2=25.):
         config = configparser.RawConfigParser()
         path = Path(__file__).resolve().parents[1] / "third_party/sarl/crowd_nav/configs/env.config"
         if not config.read(path):
@@ -22,6 +22,13 @@ class PaperScenarios:
         config.set("env", "time_limit", str(int(time_limit)))
         config.set("env", "time_step", str(float(time_step)))
         self.env = CrowdSim()
+        half = float(room_area_m2) ** .5 / 2.
+        # Circle-crossing starts/goals remain inside the square after adding
+        # each agent's physical radius.
+        circle_radius = half - max(float(robot_radius), .3) - .04
+        if circle_radius <= 0:
+            raise ValueError("room is too small for the configured agents")
+        config.set("sim", "circle_radius", str(circle_radius))
         self.env.configure(config)
         # Keep held-out cases shared for comparisons while assigning each
         # training seed a reproducible, distinct starting point in the paper
