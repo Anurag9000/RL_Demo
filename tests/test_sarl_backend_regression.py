@@ -98,3 +98,22 @@ assert a.env.case_counter['train'] != b.env.case_counter['train']
 assert a.env.case_counter['val'] == b.env.case_counter['val'] == 0
 first=a.generate('train'); assert first['id']=='paper-train-100000'
 print('PASS distinct training seed case starts and shared validation cases')
+# Exercise both optimization paths with finite data, invalid gradients, and
+# an optimizer that corrupts parameters after a finite backward pass.
+class CorruptingSGD(torch.optim.SGD):
+ def step(self,closure=None):
+  result=super().step(closure)
+  with torch.no_grad(): self.param_groups[0]['params'][0].fill_(float('inf'))
+  return result
+for method in ('optimize_epoch','optimize_batch'):
+ for failure in ('none','gradient','parameter'):
+  memory=ReplayMemory(2); memory.push((torch.tensor([1.]),torch.tensor([0.])))
+  model=torch.nn.Linear(1,1); trainer=Trainer(model,memory,torch.device('cpu'),1)
+  trainer.optimizer=(CorruptingSGD if failure=='parameter' else torch.optim.SGD)(model.parameters(),lr=.01)
+  if failure=='gradient': next(model.parameters()).register_hook(lambda grad: torch.full_like(grad,float('nan')))
+  try:
+   loss=getattr(trainer,method)(1)
+   assert failure=='none' and math.isfinite(loss)
+  except RuntimeError as exc:
+   assert failure!='none' and ('gradient' if failure=='gradient' else 'parameter') in str(exc)
+print('PASS finite, non-finite gradient, and corrupt parameter checks in both optimization paths')
