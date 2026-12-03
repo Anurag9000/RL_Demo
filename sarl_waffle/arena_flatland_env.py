@@ -249,6 +249,8 @@ class PaperArenaFlatland:
         try:
             local = self.engine.detect(scan.ranges, float(scan.range_min), float(scan.range_max))
             self.last_sensor_summary["detector_centers"] = int(len(local))
+            self.last_sensor_summary["detector_candidates"] = self.engine.last_raw_candidates
+            self.last_sensor_summary["detector_max_confidence"] = self.engine.last_max_confidence
             theta = float(pose.theta)
             c, s = math.cos(theta), math.sin(theta)
             world = local @ np.asarray([[c, -s], [s, c]], dtype=np.float32)

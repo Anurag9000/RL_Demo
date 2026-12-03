@@ -22,6 +22,9 @@ class DetectorEngine:
         self.model=model
         self.confidence,self.max_range=confidence,max_range
         self.geometry=geometry
+        self.last_raw_candidates=0
+        self.last_max_confidence=None
+        self.last_kept_candidates=0
         with _init_lock,self.context():
             benchmark=torch.backends.cudnn.benchmark
             # Author checkpoints are serialized from CUDA; map storage to CPU
@@ -57,5 +60,9 @@ class DetectorEngine:
         conf=np.asarray(conf,dtype=np.float32).reshape(-1)
         if len(xy)!=len(conf) or not np.isfinite(xy).all() or not np.isfinite(conf).all():
             raise ValueError('Invalid detector output')
-        xy=self.geometry.detections_to_ros(xy[conf>=self.confidence])
+        keep=conf>=self.confidence
+        self.last_raw_candidates=int(len(conf))
+        self.last_max_confidence=float(conf.max()) if len(conf) else None
+        self.last_kept_candidates=int(keep.sum())
+        xy=self.geometry.detections_to_ros(xy[keep])
         return xy[np.linalg.norm(xy,axis=-1)<=self.max_range]
