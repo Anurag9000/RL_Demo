@@ -121,8 +121,20 @@ podman run --rm --network host --ipc host \
 
 The driver library filename is host-specific; inspect the host's NVIDIA driver
 before reusing that command elsewhere. Probe mode is a smoke test, not training.
-The configured speed/timeout matrix has 28 combinations and remains
-`configured_not_launched`; no training runs were started for this integration.
+On the qualified H100, launch the configured 28-run sweep through the prepared
+container with:
+
+```bash
+python3 scripts/launch_sarl_waffle_sweep.py \
+  --run-root "$RUN_ROOT" --device cuda:0 \
+  --container-image localhost/rl-demo-arena-noetic:20261203 \
+  --gpu-passthrough direct
+```
+
+The launcher dry run confirms all 28 combinations and target paths. It does not
+start processes; omitting `--dry-run` starts every configured job concurrently.
+The matrix remains `configured_not_launched` until that explicit launch. Probe
+mode is a smoke test, not training.
 
 ## Reproducibility
 

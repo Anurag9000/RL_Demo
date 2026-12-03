@@ -21,11 +21,43 @@ def slug(value):
     return re.sub(r"\.", "p", f"{value:g}")
 
 
+def in_container(command, run_root, image, runtime, gpu_passthrough, device):
+    """Wrap one trainer command in the prepared Noetic image when requested."""
+    if not image:
+        return command
+    container = [runtime, "run", "--rm", "--network", "host", "--ipc", "host"]
+    if device.startswith("cuda"):
+        if gpu_passthrough == "cdi":
+            container.extend(["--device", "nvidia.com/gpu=all"])
+        else:
+            # H100's Podman host has no CDI registration. Pass only the
+            # requested GPU plus the control/UVM nodes and the host driver.
+            suffix = device.partition(":")[2]
+            gpu_index = int(suffix) if suffix else 0
+            for node in (f"/dev/nvidia{gpu_index}", "/dev/nvidiactl",
+                         "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools"):
+                if not Path(node).exists():
+                    raise FileNotFoundError(f"required NVIDIA device is missing: {node}")
+                container.extend(["--device", node])
+            driver = Path("/usr/lib/x86_64-linux-gnu/libcuda.so.1").resolve(strict=True)
+            container.extend(["-v", f"{driver}:/usr/local/lib/libcuda.so.1:ro",
+                              "-e", "LD_LIBRARY_PATH=/usr/local/lib"])
+    container.extend(["-v", f"{run_root}:{run_root}", image,
+                      "python3", "/opt/rl-demo/scripts/train_sarl_waffle.py"])
+    # Host command layout is interpreter, trainer path, then trainer arguments.
+    container.extend(command[2:])
+    return container
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--backend", choices=("arena_flatland", "gazebo"), default="arena_flatland")
+    parser.add_argument("--container-image", help="run each job inside this prepared simulator image")
+    parser.add_argument("--container-runtime", default="podman")
+    parser.add_argument("--gpu-passthrough", choices=("direct", "cdi"), default="direct",
+                        help="GPU exposure for container jobs; direct supports hosts without CDI")
     parser.add_argument("--seed", type=int, default=457)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -49,7 +81,11 @@ def main():
                    "--device", args.device, "--human-speed", str(human),
                    "--backend", args.backend,
                    "--episode-limit", str(limit), "--time-step",
-                   str(matrix["simulation_step_seconds"]), "--disable-gate"]
+                   str(matrix["simulation_step_seconds"])]
+        if args.backend == "gazebo":
+            command.append("--disable-gate")
+        command = in_container(command, root, args.container_image,
+                               args.container_runtime, args.gpu_passthrough, args.device)
         launches.append((run_id, command, logs / f"{run_id}.log"))
 
     if args.dry_run:
