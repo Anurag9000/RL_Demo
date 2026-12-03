@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends software-proper
     ros-noetic-lms1xx ros-noetic-velodyne-description ros-noetic-nlopt \
     ros-noetic-gazebo-ros-pkgs ros-noetic-rviz ros-noetic-tf2-eigen \
     ros-noetic-stage-ros ros-noetic-gazebo-msgs qtbase5-dev libogre-1.9-dev \
-    liblua5.1-0-dev \
+    liblua5.1-0-dev ros-noetic-pcl-conversions ros-noetic-pcl-ros \
     && rm -rf /var/lib/apt/lists/*
 
 RUN if [[ ! -e /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep init; fi \
