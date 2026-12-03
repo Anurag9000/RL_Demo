@@ -28,6 +28,8 @@ WORKDIR /root/arena_ws/src/arena-rosnav
 COPY third_party/arena-rosnav /root/arena_ws/src/arena-rosnav
 RUN source /opt/ros/noetic/setup.bash \
     && rosws update \
+    && touch /root/arena_ws/src/arena-rosnav/utils/rviz_plugins/CATKIN_IGNORE \
+       /root/arena_ws/src/forks/pedsim_ros/2ndparty/spencer_tracking_rviz_plugin/CATKIN_IGNORE \
     && cd /root/arena_ws \
     && rosdep install --from-paths src --ignore-src -r -y \
        --skip-keys="tf2_eigen gazebo_ros stage_ros rviz gazebo_msgs" \
