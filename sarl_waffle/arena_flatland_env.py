@@ -271,7 +271,20 @@ class PaperArenaFlatland:
         self._ensure_detector(scan)
         stamp = float(collector._scan_stamp)
         if self.tracker.stamp is not None and stamp <= self.tracker.stamp:
-            raise RuntimeError("Arena returned a stale or non-increasing synchronized scan")
+            # ROS callbacks may arrive after the step service returns. Give
+            # the collector a bounded opportunity to pair the already-published
+            # scan and odometry without advancing the simulation again.
+            deadline = time.monotonic() + 2.0
+            while stamp <= self.tracker.stamp and time.monotonic() < deadline:
+                paired_scan, paired_pose = collector.get_sync_obs()
+                if paired_scan is not None and paired_pose is not None:
+                    collector._scan, collector._robot_pose = paired_scan, paired_pose
+                    scan, pose, twist = paired_scan, paired_pose, collector._robot_vel
+                    stamp = float(collector._scan_stamp)
+                if stamp <= self.tracker.stamp:
+                    time.sleep(0.01)
+            if stamp <= self.tracker.stamp:
+                raise RuntimeError("Arena returned a stale or non-increasing synchronized scan")
         raw = np.asarray(scan.ranges, dtype=np.float32)
         valid = np.isfinite(raw) & (raw >= float(scan.range_min)) & (raw <= float(scan.range_max)) & (raw > 0.)
         self.last_sensor_summary = {
@@ -297,12 +310,10 @@ class PaperArenaFlatland:
             self.last_sensor_summary["detector_error"] = str(exc)
             raise RuntimeError("Arena scan or tracker observation is invalid") from exc
 
-        # ROS odometry twists are body-frame measurements; SARL's FullState
-        # uses world-frame velocities.
-        vx_body, vy_body = float(twist.linear.x), float(twist.linear.y)
+        # This pinned Flatland DiffDrive plugin publishes Box2D's world-frame
+        # velocity in odometry twist, despite the usual ROS child-frame rule.
+        vx, vy = float(twist.linear.x), float(twist.linear.y)
         theta = float(pose.theta)
-        vx = vx_body * math.cos(theta) - vy_body * math.sin(theta)
-        vy = vx_body * math.sin(theta) + vy_body * math.cos(theta)
         goal = collector._subgoal
         robot_node = np.asarray([
             pose.x, pose.y, self.cfg.robot.radius, goal.x, goal.y,

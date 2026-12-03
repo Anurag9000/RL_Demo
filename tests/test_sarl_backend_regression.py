@@ -18,8 +18,8 @@ class Engine:
 for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,(-1,0))]:
  e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1,sensor_range=3.5));
  e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_subgoal=N(x=0.,y=4.)))
- s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2*math.cos(theta),.2*math.sin(theta)),atol=1e-6)
-print('PASS flatland heading transform and body velocity')
+ s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2,0.),atol=1e-6)
+print('PASS flatland detection transform and world-frame velocity')
 for outcome,expected in [(2,Collision),(1,ReachGoal),(0,Timeout)]:
  e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3),robot=N(sensor_range=3.5)); e._crowd_velocities=lambda:[]; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker());
  _,_,done,info=e.step(N(v=0.,r=0.)); assert done and isinstance(info,expected)
@@ -70,7 +70,7 @@ for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1
  result=ex.run_k_episodes(1,'train',update_memory=True)
  assert result[field]==1 and result['stored_episodes']==stored and result['stored_transitions']==stored
 print('PASS episode outcome and stored replay accounting')
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.))
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.,get_sync_obs=lambda:(None,None)))
 try: e._observe()
 except RuntimeError as exc: assert 'stale' in str(exc)
 else: raise AssertionError('stale scan accepted')

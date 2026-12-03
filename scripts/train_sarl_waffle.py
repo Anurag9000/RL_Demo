@@ -239,6 +239,9 @@ def main():
                 state,reward,done,info=env.step(action)
                 print("probe",i,"action",action,"reward",reward,"done",done,
                       "tracked_people",len(state.human_states),
+                      "robot_pose_velocity",(state.self_state.px,state.self_state.py,
+                                             state.self_state.theta,state.self_state.vx,state.self_state.vy),
+                      "tracked_states",[(h.px,h.py,h.vx,h.vy) for h in state.human_states],
                       "sensor",getattr(env,"last_sensor_summary",{}),flush=True)
                 if done: break
             policy.set_phase("val");robot.set_policy(policy);policy.set_env(env)
