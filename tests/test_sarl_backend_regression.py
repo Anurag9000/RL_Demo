@@ -153,3 +153,12 @@ with tempfile.TemporaryDirectory() as tmp:
  assert restore(loaded,restored,optim2,target2,mem2,sc2)==('reinforcement_learning',50,2)
  step(restored,optim2); assert all(torch.equal(a,b) for a,b in zip(expected,restored.parameters()))
 print('PASS serialized recovery reproduces next optimizer update')
+from sarl_waffle.checkpoint import file_digests
+with tempfile.TemporaryDirectory() as tmp:
+ path=Path(tmp)/'weights'; path.write_bytes(b'first')
+ first=file_digests({'weights':path}); path.write_bytes(b'second')
+ assert file_digests({'weights':path}) != first
+ try: file_digests({'missing':Path(tmp)/'missing'})
+ except FileNotFoundError: pass
+ else: raise AssertionError('missing identity input accepted')
+print('PASS checkpoint identity detects changed or missing inputs')

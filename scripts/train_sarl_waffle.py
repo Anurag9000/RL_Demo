@@ -29,7 +29,7 @@ from sarl_waffle.expert import WaffleORCA
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
-from sarl_waffle.checkpoint import capture as capture_checkpoint, restore as restore_checkpoint, SCHEMA
+from sarl_waffle.checkpoint import capture as capture_checkpoint, restore as restore_checkpoint, file_digests, SCHEMA
 
 
 class RobotProxy:
@@ -197,6 +197,26 @@ def main():
     config_identity = {"seed": args.seed, "backend": args.backend, "episode_limit": args.episode_limit,
                        "human_speed": args.human_speed, "time_step": args.time_step,
                        "disable_gate": args.disable_gate}
+    identity_files = {"detector_weights": root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth",
+                      "profile": ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"}
+    # Include all Python sources in the policy/adapter and pinned SARL code so
+    # recovery refuses to mix changed observation or learning implementations.
+    for directory in (ROOT / 'sarl_waffle', ROOT / 'waffle_pi', ROOT / 'third_party/sarl/crowd_nav',
+                      ROOT / 'third_party/sarl/crowd_sim'):
+        for source in directory.rglob('*.py'):
+            identity_files[str(source.relative_to(ROOT))] = source
+    identity_files['trainer'] = Path(__file__).resolve()
+    identity_files['arguments'] = ROOT / 'arguments.py'
+    identity_files['waffle_config'] = ROOT / 'crowd_nav/configs/config.py'
+    if args.backend == 'gazebo':
+        identity_files['gazebo_worker'] = root / 'build/waffle_gazebo_worker_avoidance_v1'
+        identity_files['gazebo_model'] = root / 'upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf'
+        for source in (ROOT / 'gazebo_sim').rglob('*.py'):
+            identity_files[str(source.relative_to(ROOT))] = source
+    else:
+        import rospkg
+        identity_files['arena_waffle_model'] = Path(rospkg.RosPack().get_path('simulator_setup')) / 'robot/waffle_pi.model.yaml'
+    config_identity['file_sha256'] = file_digests(identity_files)
     resume_state = None
     if args.resume:
         resume_state = torch.load(output / "recovery.pt", map_location="cpu", weights_only=False)

@@ -4,11 +4,28 @@ Only load checkpoints produced by this project: torch serialization uses pickle.
 The caller owns atomic persistence and validates the run configuration.
 """
 import copy
+import hashlib
 import random
+from pathlib import Path
 import numpy as np
 import torch
 
 SCHEMA = 'sarl_episode_checkpoint_v1'
+
+
+def file_digests(paths):
+    """Bind recovery to named source, configuration and model files."""
+    result = {}
+    for name, path in sorted(paths.items()):
+        path = Path(path)
+        if not path.is_file():
+            raise FileNotFoundError('checkpoint identity input missing: %s' % path)
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+        result[name] = digest.hexdigest()
+    return result
 
 
 def capture(stage, episode, streak, model, optimizer, target_model, memory, scenarios, backend_world=None):
