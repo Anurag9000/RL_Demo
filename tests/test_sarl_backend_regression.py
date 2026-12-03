@@ -122,3 +122,17 @@ for i in range(3): replay.push((i,i))
 replay.clear(); replay.push((9,9)); replay.push((10,10))
 assert replay.position==2 and replay.memory==[(9,9),(10,10)]
 print('PASS cleared replay restarts ring position')
+from sarl_waffle.checkpoint import capture, restore
+import random
+m=torch.nn.Linear(1,1); o=torch.optim.Adam(m.parameters(),lr=.01)
+target=torch.nn.Linear(1,1); replay=ReplayMemory(4); replay.push((torch.tensor([1.]),torch.tensor([2.])))
+sc=N(env=N(case_counter={'train':12,'val':3,'test':0})); world=N(rng=np.random.default_rng(9),episode=12)
+np.random.seed(13); random.seed(14); torch.manual_seed(15)
+saved=capture('reinforcement_learning',50,2,m,o,target,replay,sc,world)
+expected=(np.random.random(),random.random(),torch.rand(1).item(),world.rng.random())
+sc.env.case_counter['train']=99; replay.clear()
+with torch.no_grad(): next(m.parameters()).fill_(99.)
+assert restore(saved,m,o,target,replay,sc,world)==('reinforcement_learning',50,2)
+actual=(np.random.random(),random.random(),torch.rand(1).item(),world.rng.random())
+assert np.allclose(expected,actual) and sc.env.case_counter['train']==12 and len(replay)==1 and replay.position==1
+print('PASS episode checkpoint restores replay, counters and random streams')
