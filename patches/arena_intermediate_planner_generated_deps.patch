@@ -1,0 +1,16 @@
+--- a/arena_navigation/arena_intermediate_planner/CMakeLists.txt
++++ b/arena_navigation/arena_intermediate_planner/CMakeLists.txt
+@@ -45,6 +45,13 @@ add_executable(arena_intermediate_planner
+               src/intermediate_planner.cpp
+ )
+
++# The source includes generated arena_plan_msgs headers. Ensure all message
++# generators finish before compiling this target under parallel catkin_make.
++add_dependencies(arena_intermediate_planner
++  ${${PROJECT_NAME}_EXPORTED_TARGETS}
++  ${catkin_EXPORTED_TARGETS}
++)
++
+ target_link_libraries(arena_intermediate_planner
+   ${catkin_LIBRARIES}
+   ${PCL_LIBRARIES}

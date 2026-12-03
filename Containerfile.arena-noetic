@@ -31,24 +31,8 @@ COPY third_party/arena-rosnav /root/arena_ws/src/arena-rosnav
 COPY mission/arena_maps/waffle_train_5m2 /root/arena_ws/src/arena-rosnav/simulator_setup/maps/waffle_train_5m2
 COPY mission/arena_maps/waffle_train_10m2 /root/arena_ws/src/arena-rosnav/simulator_setup/maps/waffle_train_10m2
 COPY mission/arena_maps/waffle_train_15m2 /root/arena_ws/src/arena-rosnav/simulator_setup/maps/waffle_train_15m2
-RUN patch -p1 <<'PATCH_ARENA_DEPS'
---- a/arena_navigation/arena_intermediate_planner/CMakeLists.txt
-+++ b/arena_navigation/arena_intermediate_planner/CMakeLists.txt
-@@ -45,6 +45,13 @@ add_executable(arena_intermediate_planner
-               src/intermediate_planner.cpp
- )
-
-+# The source includes generated arena_plan_msgs headers. Ensure all message
-+# generators finish before compiling this target under parallel catkin_make.
-+add_dependencies(arena_intermediate_planner
-+  ${${PROJECT_NAME}_EXPORTED_TARGETS}
-+  ${catkin_EXPORTED_TARGETS}
-+)
-+
- target_link_libraries(arena_intermediate_planner
-   ${catkin_LIBRARIES}
-   ${PCL_LIBRARIES}
-PATCH_ARENA_DEPS
+COPY patches/arena_intermediate_planner_generated_deps.patch /tmp/arena-deps.patch
+RUN patch -p1 < /tmp/arena-deps.patch && rm /tmp/arena-deps.patch
 RUN bash -lc 'source /opt/ros/noetic/setup.bash \
     && rosws update \
     && touch /root/arena_ws/src/arena-rosnav/utils/rviz_plugins/CATKIN_IGNORE \
