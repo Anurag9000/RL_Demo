@@ -1,5 +1,6 @@
 """Exercise trainer recovery wiring with a deterministic fake environment."""
 import json
+import copy
 import sys
 import tempfile
 from pathlib import Path
@@ -20,12 +21,15 @@ class FakeEnv:
 class FakePolicy:
  def __init__(self): self.model=torch.nn.Linear(1,1); self.gamma=.9
  def get_model(self): return self.model
+ def set_env(self,env): self.env=env
+ def set_epsilon(self,epsilon): self.epsilon=epsilon
 class FakeRobot:
  def set_policy(self,p): self.policy=p
 class FakeExplorer:
  stop=50
  def __init__(self,env,robot,device,memory,gamma,target_policy):
   self.env=env;self.memory=memory;self.target_model=None
+ def update_target_model(self,model): self.target_model=copy.deepcopy(model)
  def run_k_episodes(self,*args,**kwargs):
   index=self.env.scenarios.env.case_counter['train']
   if index>=self.stop: raise StopRun()
@@ -63,4 +67,34 @@ with tempfile.TemporaryDirectory() as directory:
    try: train.main()
    except ValueError as exc: assert 'configuration' in str(exc)
    else: raise AssertionError('changed configuration accepted')
+  # Set up a valid RL checkpoint at the boundary before episode 1000.
+  # This avoids 3000 imitation episodes while exercising main's RL branch.
+  policy=FakePolicy(); target=copy.deepcopy(policy.model)
+  with torch.no_grad():
+   for parameter in target.parameters(): parameter.fill_(.125)
+  optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
+  replay=train.ReplayMemory(100000)
+  replay.push((torch.tensor([1.]),torch.tensor([1.])))
+  env=FakeEnv(); env.scenarios.env.case_counter['train']=100; env.world.episode=100
+  state=train.capture_checkpoint('reinforcement_learning',999,1,policy.model,optimizer,target,replay,env.scenarios,env.world)
+  state['config']=saved['config']; torch.save(state,output/'recovery.pt')
+  FakeExplorer.stop=101
+  # A deterministic optimizer step; target must update on episode 1000.
+  def fake_batch(trainer,batches):
+   trainer.optimizer.zero_grad(); loss=trainer.model(torch.ones(1,1)).sum(); loss.backward(); trainer.optimizer.step()
+  with patch.object(train.Trainer,'optimize_batch',fake_batch), patch.object(train,'evaluate',side_effect=StopRun), patch.object(sys,'argv',argv+['--resume']):
+   try: train.main()
+   except StopRun: pass
+   else: raise AssertionError('expected interruption before validation')
+  boundary=torch.load(output/'recovery.pt',map_location='cpu',weights_only=False)
+  assert boundary['stage']=='reinforcement_learning' and boundary['episode']==1000 and boundary['streak']==1
+  assert boundary['case_counter']['train']==101 and len(boundary['memory'])==2
+  assert all(torch.equal(boundary['model'][key],boundary['target_model'][key]) for key in boundary['model'])
+  with patch.object(train,'evaluate',return_value={'episodes':100,'successes':100,'collisions':0,'timeouts':0,'success_rate':1.,'collision_rate':0.}), patch.object(sys,'argv',argv+['--resume']):
+   try: train.main()
+   except StopRun: pass
+   else: raise AssertionError('expected interruption after validation')
+  metrics=[json.loads(line) for line in (output/'validation.jsonl').read_text().splitlines()]
+  assert metrics[-1]['episode']==1000 and metrics[-1]['successes']==100
 print('PASS trainer interruption, resume, replay/counter continuity and config rejection')
+print('PASS RL boundary restores target, optimizer, counters and validation streak')
