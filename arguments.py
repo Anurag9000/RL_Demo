@@ -3,6 +3,14 @@ import argparse
 import torch
 
 
+def add_boolean_option(parser, name, default=True, help_text=''):
+    """Add a BooleanOptionalAction-compatible flag on Python 3.8 and newer."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--' + name, dest=name, action='store_true', help=help_text)
+    group.add_argument('--no-' + name, dest=name, action='store_false', help=help_text)
+    parser.set_defaults(**{name: default})
+
+
 def get_args(argv=None):
     parser = argparse.ArgumentParser(description='RL')
 
@@ -186,12 +194,10 @@ def get_args(argv=None):
                         help='Sequence length')
 
     # use self attn in human states or not
-    parser.add_argument('--use_self_attn', action=argparse.BooleanOptionalAction, default=True,
-                        help='Attention size')
+    add_boolean_option(parser, 'use_self_attn', default=True, help_text='Attention size')
 
     # use attn between humans and robots or not (todo: implment this in network models)
-    parser.add_argument('--use_hr_attn', action=argparse.BooleanOptionalAction, default=True,
-                        help='Attention size')
+    add_boolean_option(parser, 'use_hr_attn', default=True, help_text='Attention size')
 
     # No prediction: for orca, sf, old_srnn, selfAttn_srnn_noPred ablation: 'CrowdSimVarNum-v0',
     # for constant velocity Pred, ground truth Pred: 'CrowdSimPred-v0'
