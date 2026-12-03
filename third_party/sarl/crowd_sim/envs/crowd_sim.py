@@ -156,22 +156,35 @@ class CrowdSim(gym.Env):
         human = Human(self.config, 'humans')
         if self.randomize_attributes:
             human.sample_random_attributes()
-        while True:
+        for _attempt in range(10000):
             angle = np.random.random() * np.pi * 2
-            # add some noise to simulate all the possible cases robot could meet with human
-            px_noise = (np.random.random() - 0.5) * human.v_pref
-            py_noise = (np.random.random() - 0.5) * human.v_pref
+            # The compact-room cross-product sets circle_radius at the largest
+            # body-safe radius. Per-axis v_pref/2 noise from the paper setup
+            # can place bodies through the wall and, at five agents, makes
+            # valid rejection-sampled layouts vanishingly rare. Keep random
+            # angular diversity while respecting the configured room boundary.
+            px_noise = 0.
+            py_noise = 0.
             px = self.circle_radius * np.cos(angle) + px_noise
             py = self.circle_radius * np.sin(angle) + py_noise
             collide = False
             for agent in [self.robot] + self.humans:
                 min_dist = human.radius + agent.radius + self.discomfort_dist
-                if norm((px - agent.px, py - agent.py)) < min_dist or \
-                        norm((px - agent.gx, py - agent.gy)) < min_dist:
+                # Reset placement only needs clearance from agents' current
+                # physical positions. Rejecting proximity to every future
+                # destination makes compact cross-product rooms impossible:
+                # antipodal circle-crossing humans necessarily use each
+                # other's start region as a later destination.
+                if norm((px - agent.px, py - agent.py)) < min_dist:
                     collide = True
                     break
             if not collide:
                 break
+        else:
+            raise RuntimeError(
+                'Unable to place circle-crossing human after 10000 attempts; '
+                'room density or spawn-clearance constraints are infeasible'
+            )
         human.set(px, py, -px, -py, 0, 0, 0)
         return human
 
@@ -183,7 +196,7 @@ class CrowdSim(gym.Env):
             sign = -1
         else:
             sign = 1
-        while True:
+        for _attempt in range(10000):
             px = np.random.random() * self.square_width * 0.5 * sign
             py = (np.random.random() - 0.5) * self.square_width
             collide = False
@@ -193,7 +206,12 @@ class CrowdSim(gym.Env):
                     break
             if not collide:
                 break
-        while True:
+        else:
+            raise RuntimeError(
+                'Unable to place square-crossing human start after 10000 attempts; '
+                'room density or spawn-clearance constraints are infeasible'
+            )
+        for _attempt in range(10000):
             gx = np.random.random() * self.square_width * 0.5 * -sign
             gy = (np.random.random() - 0.5) * self.square_width
             collide = False
@@ -203,6 +221,11 @@ class CrowdSim(gym.Env):
                     break
             if not collide:
                 break
+        else:
+            raise RuntimeError(
+                'Unable to place square-crossing human goal after 10000 attempts; '
+                'room density or goal-separation constraints are infeasible'
+            )
         human.set(px, py, gx, gy, 0, 0, 0)
         return human
 

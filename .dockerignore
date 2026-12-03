@@ -4,6 +4,16 @@ research
 mission/records
 CrowdNav_Sim2Real_Turtlebot
 gst_updated
+!gst_updated/
+gst_updated/*
+!gst_updated/src/
+gst_updated/src/*
+!gst_updated/src/gumbel_social_transformer/
+!gst_updated/src/gumbel_social_transformer/**
+!gst_updated/scripts/
+gst_updated/scripts/*
+!gst_updated/scripts/wrapper/
+!gst_updated/scripts/wrapper/**
 trained_models
 figures
 tests

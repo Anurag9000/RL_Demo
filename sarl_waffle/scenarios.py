@@ -1,9 +1,11 @@
 """Generate the upstream paper circle-crossing cases for Gazebo."""
 import configparser
+import math
 import numpy as np
 from types import SimpleNamespace
 from pathlib import Path
 from crowd_sim.envs.crowd_sim import CrowdSim
+from crowd_sim.envs.utils.human import Human
 from crowd_sim.envs.utils.robot import Robot
 
 
@@ -23,12 +25,20 @@ class PaperScenarios:
         config.set("env", "time_step", str(float(time_step)))
         self.env = CrowdSim()
         half = float(room_area_m2) ** .5 / 2.
-        # Circle-crossing starts/goals remain inside the square after adding
-        # each agent's physical radius.
-        circle_radius = half - max(float(robot_radius), .3) - .04
+        # SARL's train/validation reset uses five circle-crossing humans on
+        # one shared circle. In compact rooms the upstream per-axis noise and
+        # 0.2 m discomfort rejection make valid five-agent layouts vanish.
+        # Keep the circle inside the room and omit that unbounded noise below.
+        human_radius = .3
+        wall_margin = .04
+        circle_radius = half - max(float(robot_radius), human_radius) - wall_margin
         if circle_radius <= 0:
             raise ValueError("room is too small for the configured agents")
         config.set("sim", "circle_radius", str(circle_radius))
+        square_width = 2. * (half - human_radius - wall_margin)
+        if square_width <= 0:
+            raise ValueError("room has no usable square-crossing area")
+        config.set("sim", "square_width", str(square_width))
         self.env.configure(config)
         # Keep held-out cases shared for comparisons while assigning each
         # training seed a reproducible, distinct starting point in the paper
@@ -39,6 +49,53 @@ class PaperScenarios:
                                          time_step=float(time_step)))
         self.env.set_robot(robot)
         self.env.time_limit = int(time_limit)
+        # Upstream SARL samples five agents sequentially with an unbounded
+        # rejection loop. In a 5 m^2 room that can deadlock for some valid
+        # seeds. Retain its five-person circle-crossing task, but place the
+        # initial centers jointly in the two robot-clear arcs.
+        self.env.generate_random_human_position = self._generate_compact_circle_crossing
+
+    def _generate_compact_circle_crossing(self, human_num, rule):
+        if rule != "circle_crossing":
+            raise ValueError("the SARL Waffle sweep requires circle-crossing scenarios")
+        radius = float(self.env.circle_radius)
+        robot_radius = float(self.env.robot.radius)
+        human_radius = float(self.env.config.getfloat("humans", "radius"))
+        epsilon = 1e-3
+        human_separation = 2. * human_radius + epsilon
+        robot_separation = robot_radius + human_radius + epsilon
+        if human_num < 1 or human_num > 6:
+            raise ValueError("compact circle-crossing placement supports one to six humans")
+        human_step = math.degrees(2. * math.asin(min(1., human_separation / (2. * radius))))
+        robot_exclusion = math.degrees(2. * math.asin(min(1., robot_separation / (2. * radius))))
+        safe_half_angle = 90. - robot_exclusion
+        first_count = (human_num + 1) // 2
+        second_count = human_num - first_count
+        first_span = (first_count - 1) * human_step / 2.
+        second_span = (second_count - 1) * human_step / 2.
+        phase_room_deg = min(safe_half_angle - first_span, safe_half_angle - second_span)
+        if phase_room_deg < -1e-7:
+            raise ValueError("room is too small for non-overlapping SARL circle-crossing starts")
+        phase_room = math.radians(max(0., phase_room_deg))
+        phase = np.random.uniform(-phase_room, phase_room)
+        crowded_side = -1. if np.random.random() < .5 else 1.
+        centers = [0. if crowded_side > 0 else math.pi,
+                   math.pi if crowded_side > 0 else 0.]
+        counts = [first_count, second_count]
+        angles = []
+        for center, count in zip(centers, counts):
+            if count == 0:
+                continue
+            local_phase = phase if len(angles) == 0 else -phase
+            offsets = [(i - (count - 1) / 2.) * human_step for i in range(count)]
+            angles.extend(center + local_phase + math.radians(offset) for offset in offsets)
+        np.random.shuffle(angles)
+        self.env.humans = []
+        for angle in angles:
+            human = Human(self.env.config, "humans")
+            x, y = radius * math.cos(angle), radius * math.sin(angle)
+            human.set(x, y, -x, -y, 0., 0., 0.)
+            self.env.humans.append(human)
 
     def generate(self, phase, case=None):
         if phase not in ("train", "val", "test"):
@@ -46,9 +103,17 @@ class PaperScenarios:
         # The upstream generator reseeds the process-global NumPy RNG. Keep
         # its reproducible case sequence without resetting policy exploration.
         random_state = np.random.get_state()
+        # The paper's 0.2 m discomfort is a reward threshold, not a physical
+        # spawn-clearance requirement. Applying it to five starts on one
+        # compact circle makes valid layouts unsampleable. Place agents with
+        # non-overlap plus a 4 cm reset margin, then restore the original SARL
+        # reward threshold immediately after reset.
+        discomfort = self.env.discomfort_dist
         try:
+            self.env.discomfort_dist = .04
             self.env.reset(phase, test_case=case)
         finally:
+            self.env.discomfort_dist = discomfort
             np.random.set_state(random_state)
         robot = self.env.robot
         case_id = (self.env.case_counter[phase] - 1) % self.env.case_size[phase]

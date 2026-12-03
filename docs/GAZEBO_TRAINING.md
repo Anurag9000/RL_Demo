@@ -2,6 +2,13 @@
 
 ## Status and model contract
 
+For the separate LM-SARL speed/timeout cross-product, the policy and ORCA
+expert command ceiling is 0.20 m/s. The Gazebo worker validates that same
+0.20 m/s command ceiling and the 0.50 rad/s yaw ceiling before translating
+twists to wheel references; wheel peripheral speed remains capped at the
+Waffle Pi nominal 0.26 m/s. This contract is distinct from the 0.10 m/s
+commissioning cap used by the physical safety gate.
+
 The Gazebo-specific trainer and experiment runners now select Gazebo, never an
 implicit tensor fallback. The native worker implementation must be built and
 qualified on a real Gazebo Harmonic installation. Python fixture tests are not
@@ -326,6 +333,32 @@ Set both `WAFFLE_WORKER` and `WAFFLE_GAZEBO_PODMAN_IMAGE` to reproduce a
 historical worker contract or use a separately qualified build. Existing
 checkpoints retain their recorded worker and image contract.
 
+### Gazebo worker from the rootless host Podman service
+
+When the SARL sweep itself runs in the Noetic training image, its Gazebo
+worker is a nested container on the H100 host. Prepare the official static
+remote client matching the H100 host's Podman 4.9.3, and keep the normal
+host `podman` executable as the launcher runtime:
+
+~~~sh
+scripts/install_podman_remote_client.sh "$WAFFLE_RUN_ROOT/build/podman-remote-static"
+export WAFFLE_GAZEBO_PODMAN_IMAGE=localhost/waffle-gazebo-harmonic:sarl-20261204
+scripts/launch_sarl_waffle_sweep.py \\
+  --run-root "$WAFFLE_RUN_ROOT" \\
+  --container-image localhost/rl-demo-arena-noetic:20261204 \\
+  --gazebo-worker-image "$WAFFLE_GAZEBO_PODMAN_IMAGE"
+~~~
+
+The launcher exposes the per-user Podman API socket only to Gazebo training
+containers and starts a temporary rootless Podman service if the socket is
+not already active. It passes the matching worker image and official model
+resource directory through to the adapter. Flatland jobs do not receive the
+nested-container socket. The training manifest records immutable IDs for both
+images. Dry runs do not start the service or launch containers. The 84-cell
+cross-product launcher executes one job at a time and stops on the first
+failure, preventing a single device from receiving all configured learners
+simultaneously.
+
 Run the committed script on the H100 with the qualified run-root and Python
 environment exported. It locks each run ID, records launch arguments and exit
 status, loads the official randomized actor with a fresh PPO optimizer, and
@@ -380,3 +413,15 @@ the cases it runs. The CrowdNav++ training path continues to use LiDAR
 and odometry, and does not receive truth. To train on this bank after
 qualification, pass the profile explicitly to
 `scripts/train_waffle_until_validated.py --profile ...`.
+
+### SARL simulator speed limits
+
+The SARL cross-product explicitly uses a 0.20 m/s policy and simulator command
+ceiling. Gazebo's normal native-action profile clamps speed to the currently
+commissioned hardware limit of 0.10 m/s. The SARL Gazebo adapter therefore
+passes `--waffle-simulation-speed-override`, a simulator-only opt-in; it does
+not change `COMMISSION_V` or the physical ROS command path. The simulated
+Waffle Pi still has a 0.26 m/s wheel-peripheral capability, so the 0.20 m/s
+policy ceiling remains below that mechanical limit. The real robot's
+commissioned longitudinal cap remains 0.10 m/s until separately measured and
+authorized.

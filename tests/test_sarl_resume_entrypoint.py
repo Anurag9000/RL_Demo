@@ -39,12 +39,12 @@ class FakeExplorer:
   return {'episodes':1,'successes':1,'collisions':0,'timeouts':0,'stored_episodes':1,'stored_transitions':1}
 
 def fake_environment(*args,**kwargs):
- return FakeEnv(),FakeRobot(),NS(waffle_limits=NS(max_linear=.1,max_angular=.5),env=NS(time_step=.5))
+ return FakeEnv(),FakeRobot(),NS(waffle_limits=NS(max_linear=.2,max_angular=.5),
+                                robot=NS(radius=.25),env=NS(time_step=.5))
 
 with tempfile.TemporaryDirectory() as directory:
  root=Path(directory); output=root/'experiments'/'resume-test'
- for rel in ('models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth', 'build/waffle_gazebo_worker_avoidance_v1',
-             'upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf'):
+ for rel in ('models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth', 'build/waffle_gazebo_worker_avoidance_v1'):
   p=root/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'test-only')
  argv=['train_sarl','--run-root',str(root),'--output',str(output),'--device','cpu','--backend','gazebo']
  with patch.object(train,'environment',fake_environment), patch.object(train,'policy_for',lambda *args:FakePolicy()), patch.object(train,'WaffleORCA',lambda *args:object()), patch.object(train,'Explorer',FakeExplorer), patch.object(sys,'argv',argv):
@@ -67,6 +67,15 @@ with tempfile.TemporaryDirectory() as directory:
    try: train.main()
    except ValueError as exc: assert 'configuration' in str(exc)
    else: raise AssertionError('changed configuration accepted')
+  with patch.object(sys,'argv',argv+['--resume','--room-area-m2','10']):
+   try: train.main()
+   except ValueError as exc: assert 'configuration' in str(exc)
+   else: raise AssertionError('changed room geometry accepted')
+  with patch.dict('os.environ',{'SARL_TRAINING_IMAGE_ID':'sha256:'+'a'*64}):
+   with patch.object(sys,'argv',argv+['--resume']):
+    try: train.main()
+    except ValueError as exc: assert 'configuration' in str(exc)
+    else: raise AssertionError('changed simulator image accepted on resume')
   # Set up a valid RL checkpoint at the boundary before episode 1000.
   # This avoids 3000 imitation episodes while exercising main's RL branch.
   policy=FakePolicy(); target=copy.deepcopy(policy.model)

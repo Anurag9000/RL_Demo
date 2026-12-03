@@ -20,7 +20,7 @@ from rl.vec_env import VecEnv
 from rl.vec_env.vec_pretext_normalize import VecPretextNormalize
 from waffle_pi.spaces import spaces
 from waffle_pi.native import native_twist
-from waffle_pi.safety import directional_command,safe_command,scan_coverage
+from waffle_pi.safety import directional_command,scan_coverage
 from waffle_pi.obstacle_scan import SECTORS,scan_features,scan_points
 from waffle_pi.detector_engine import DetectorEngine
 from waffle_pi.scan_geometry import ScanGeometry
@@ -256,22 +256,27 @@ class PerWorld:
         fresh=(not self.fault and self.points is not None and 0<=self.state['time']-f['stamp']<=.5
                and scan_coverage(raw,f['angle_step'],f['min'],f['max']))
         mv,mw=self.state['twist']
-        if self.g.get('obstacle_policy',False):
-            scan_fresh=(0<=self.state['time']-f['stamp']<=.5)
-            # The request producer fails closed on a perception fault, independently
-            # of the raw-scan stopping envelope.
-            v_out,w_out=(0.,0.) if self.fault else (v,w)
-            cmd,reason=directional_command(v_out,w_out,raw,f['min'],f['max'],
-                fresh=scan_fresh,armed=True,estop=False,angle_min=f['angle_min'],
-                angle_increment=f['angle_step'],offset=self.laser_offset(),
-                measured_speed=mv,measured_angular=mw,**self.cfg.waffle_safety)
-            blocked=bool(self.fault or not np.allclose(cmd,requested,atol=1e-7,rtol=0))
-            self.gate_reason='person_observation' if self.fault else reason
-            return cmd,blocked
-        self.gate_reason='legacy_gate'
-        cmd=safe_command(v,w,raw,f['min'],f['max'],fresh=fresh,armed=True,estop=False,
-                         measured_speed=mv,measured_angular=mw,**self.cfg.waffle_safety)
-        blocked=not fresh or (cmd==(0.,0.) and (v!=0. or w!=0.))
+        scan_fresh=(not self.fault and self.points is not None
+                    and 0<=self.state['time']-f['stamp']<=.5)
+        # Use the requested swept-path envelope in both open and obstacle
+        # profiles. A global nearest-return veto can deadlock in crowds even
+        # when selected motion turns or travels away from that return.
+        v_out,w_out=(0.,0.) if self.fault else (v,w)
+        cmd,reason=directional_command(v_out,w_out,raw,f['min'],f['max'],
+            fresh=scan_fresh,armed=True,estop=False,angle_min=f['angle_min'],
+            angle_increment=f['angle_step'],offset=self.laser_offset(),
+            measured_speed=mv,measured_angular=mw,
+            max_linear=self.cfg.waffle_limits.max_linear,**self.cfg.waffle_safety)
+        guard_points=scan_points(raw,f['angle_min'],f['angle_step'],f['min'],f['max'],
+                                 offset=self.laser_offset())
+        guard_dist=np.linalg.norm(guard_points,axis=1)
+        guard_front=guard_points[:,0]>=0
+        self.guard_diagnostics=dict(prior_twist=[float(mv),float(mw)],
+            scan_min_m=float(guard_dist.min()) if guard_dist.size else None,
+            scan_forward_min_m=float(guard_dist[guard_front].min()) if guard_front.any() else None,
+            scan_rear_min_m=float(guard_dist[~guard_front].min()) if (~guard_front).any() else None)
+        blocked=bool(self.fault or not np.allclose(cmd,requested,atol=1e-7,rtol=0))
+        self.gate_reason='person_observation' if self.fault else reason
         return cmd,blocked
 
     def next_human_goals(self,positions):
@@ -375,6 +380,11 @@ class PerWorld:
             # A partial intervention may authorize a turn. The worker's stop
             # bit flushes the motor delay queue and must not erase that turn.
             state=self.worker.step(self.physics_iterations,*cmd,hv,blocked and cmd==(0.,0.))
+            self.commands.append(dict(time=float(state['time']),requested=list(requested),
+                executed=list(cmd),measured_twist=list(state['twist']),blocked=bool(blocked),
+                gate_reason=getattr(self,'gate_reason',''),
+                **getattr(self,'guard_diagnostics',{}),
+                scan_age_s=float(self.state['time']-self.scan[1]['stamp'])))
             if self.obstacle_policy:
                 reason='collision' if collision else self.gate_reason
                 self.commands.append((state['time'],*requested,*cmd,*state['twist'],

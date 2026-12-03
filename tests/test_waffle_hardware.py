@@ -29,13 +29,16 @@ class Hardware(unittest.TestCase):
             world=world_dir/'world.sdf'; world.write_text('<sdf/>')
             config=world_dir/'worker.json'; config.write_text('{}')
             env=dict(WAFFLE_GAZEBO_PODMAN_IMAGE='localhost/gz:mission',
+                     WAFFLE_GAZEBO_RESOURCE_PATH=str(model_dir),
+                     WAFFLE_GAZEBO_CONTAINER_RESOURCE_PATH='/opt/rl-demo/gazebo_sim/models',
                      GZ_SIM_RESOURCE_PATH=f'{world_dir}:{model_dir}',
                      GZ_PARTITION='mission-test',ROS_LOCALHOST_ONLY='1',OMP_NUM_THREADS='1')
             with patch('gazebo_sim.hardware.shutil.which',return_value='/usr/bin/podman'):
                 cmd=worker_command(['unused',str(world),str(config)],env,0)
             self.assertEqual(cmd[0],'/usr/bin/podman')
             self.assertIn(f'{world_dir}:{world_dir}:rw',cmd)
-            self.assertIn(f'{model_dir}:{model_dir}:ro',cmd)
+            self.assertIn(f'{model_dir}:/opt/rl-demo/gazebo_sim/models:ro',cmd)
+            self.assertIn('GZ_SIM_RESOURCE_PATH=/opt/rl-demo/gazebo_sim/models',cmd)
             self.assertIn('GZ_PARTITION=mission-test',cmd)
             self.assertEqual(cmd[-2:], [str(world),str(config)])
 

@@ -80,6 +80,8 @@ def worker_command(cmd,env,index):
             raise FileNotFoundError('Podman Gazebo worker world/config is missing')
         world_dir=world.parent
         resources=[]
+        resource_mounts=[]
+        container_resource=env.get('WAFFLE_GAZEBO_CONTAINER_RESOURCE_PATH')
         for raw in env.get('GZ_SIM_RESOURCE_PATH','').split(os.pathsep):
             if raw:
                 resource=Path(raw).resolve()
@@ -87,13 +89,18 @@ def worker_command(cmd,env,index):
                     raise FileNotFoundError('Gazebo resource path is missing: '+str(resource))
                 if resource!=world_dir and resource not in resources:
                     resources.append(resource)
+                    target=(container_resource if container_resource and
+                            str(resource)==env.get('WAFFLE_GAZEBO_RESOURCE_PATH') else str(resource))
+                    resource_mounts.append((resource,target))
         wrapped=[podman,'run','--rm','--interactive','--network','host',
                  '--volume',f'{world_dir}:{world_dir}:rw']
-        wrapped.extend(arg for resource in resources
-                       for arg in ('--volume',f'{resource}:{resource}:ro'))
+        wrapped.extend(arg for source,target in resource_mounts
+                       for arg in ('--volume',f'{source}:{target}:ro'))
         for key in ('GZ_PARTITION','GZ_SIM_RESOURCE_PATH','ROS_LOCALHOST_ONLY','OMP_NUM_THREADS'):
             if env.get(key) is not None:
-                wrapped.extend(('--env',key+'='+env[key]))
+                value=(os.pathsep.join(str(target) for _,target in resource_mounts)
+                       if key=='GZ_SIM_RESOURCE_PATH' else env[key])
+                wrapped.extend(('--env',key+'='+value))
         worker=env.get('WAFFLE_GAZEBO_CONTAINER_WORKER','/usr/local/bin/waffle_gazebo_worker')
         wrapped.extend(('--entrypoint',worker,image,str(world),str(config)))
         cmd=wrapped

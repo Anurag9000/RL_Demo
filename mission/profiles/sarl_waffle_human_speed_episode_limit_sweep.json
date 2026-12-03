@@ -25,10 +25,20 @@
   ],
   "simulation_step_seconds": 0.5,
   "robot_preferred_speed_mps": 0.2,
+  "robot_command_limit_mps": 0.2,
   "robot_hardware_max_speed_mps": 0.26,
+  "robot_yaw_limit_radps_by_backend": {
+    "arena_flatland": 1.82,
+    "gazebo": 0.5
+  },
+  "robot_radius_m_by_backend": {
+    "arena_flatland": 0.208,
+    "gazebo": 0.25
+  },
+  "room_shape": "square",
+  "goal_distance_rule": "SARL circle crossing diameter; room side minus 0.68 m, from 0.30 m human radius and 0.04 m wall margin on each side",
   "robot_hardware_max_yaw_rate_radps": 1.82,
-  "robot_radius_m": 0.208,
-  "simulator_backend": "arena_flatland",
+  "simulator_backend": "both",
   "run_count_per_backend_room_area": 14,
   "room_area_count": 3,
   "backend_count": 2,

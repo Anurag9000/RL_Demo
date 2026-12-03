@@ -3,5 +3,5 @@ properties:
   position_iterations: 10
 layers:
 - name: static
-  map: empty.yaml
+  map: map.yaml
   color: [0, 1, 0, 1]

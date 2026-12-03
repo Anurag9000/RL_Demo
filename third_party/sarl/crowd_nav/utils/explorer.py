@@ -67,8 +67,18 @@ class Explorer(object):
 
             if update_memory:
                 if isinstance(info, ReachGoal) or isinstance(info, Collision):
-                    # only add positive(success) or negative(collision) experience in experience set
+                    # Terminal success/collision targets are defined by SARL reward.
                     self.update_memory(states, actions, rewards, imitation_learning)
+                    stored_episodes += 1
+                    stored_transitions += len(states)
+                elif isinstance(info, Timeout) and not imitation_learning:
+                    # A time limit truncates the rollout; it is not an MDP
+                    # terminal state. Bootstrap its last transition from the
+                    # final observation so stalled RL rollouts remain in replay
+                    # without assigning them a fabricated zero terminal value.
+                    timeout_state = self.robot.policy.transform(ob)
+                    self.update_memory(states, actions, rewards, False,
+                                       timeout_bootstrap=timeout_state)
                     stored_episodes += 1
                     stored_transitions += len(states)
 
@@ -97,7 +107,8 @@ class Explorer(object):
                 'timeouts': timeout, 'stored_episodes': stored_episodes,
                 'stored_transitions': stored_transitions}
 
-    def update_memory(self, states, actions, rewards, imitation_learning=False):
+    def update_memory(self, states, actions, rewards, imitation_learning=False,
+                      timeout_bootstrap=None):
         if self.memory is None or self.gamma is None:
             raise ValueError('Memory or gamma value is not set!')
 
@@ -115,6 +126,11 @@ class Explorer(object):
                 if i == len(states) - 1:
                     # terminal state
                     value = reward
+                    if timeout_bootstrap is not None:
+                        gamma_bar = pow(self.gamma, self.robot.time_step *
+                                        self.robot.v_pref)
+                        value += gamma_bar * self.target_model(
+                            timeout_bootstrap.unsqueeze(0)).data.item()
                 else:
                     next_state = states[i + 1]
                     gamma_bar = pow(self.gamma, self.robot.time_step * self.robot.v_pref)

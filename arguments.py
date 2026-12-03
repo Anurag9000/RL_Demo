@@ -214,7 +214,11 @@ def get_args(argv=None):
 
 
     parser.add_argument('--waffle-pi', action='store_true')
+    parser.add_argument('--waffle-sarl-policy', action='store_true',
+                        help='Use LM-SARL value policy; GST predictor weights are not part of this policy')
     parser.add_argument('--waffle-speed', type=float, default=0.26)
+    parser.add_argument('--waffle-simulation-speed-override', action='store_true',
+                        help='Use the explicit simulator-only speed instead of the commissioned hardware speed cap')
     parser.add_argument('--waffle-radius', type=float, default=0.25)
     parser.add_argument('--waffle-sensor-range', type=float, default=3.)
     parser.add_argument('--waffle-arena', type=float, default=2.5)

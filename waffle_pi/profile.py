@@ -4,6 +4,15 @@ import json
 import math
 
 
+def _apply_native_simulator_speed_cap(args, arena_flatland, commissioned_speed):
+    """Keep hardware commission limits while honoring the SARL sim ceiling."""
+    if args.waffle_simulation_speed_override and not (args.waffle_gazebo or arena_flatland):
+        raise ValueError("Simulator speed override is restricted to Gazebo or Arena Flatland")
+    if not arena_flatland and not args.waffle_simulation_speed_override:
+        args.waffle_speed = min(args.waffle_speed, commissioned_speed)
+    return args.waffle_speed
+
+
 def configure(config, args):
     if args.env_name != 'CrowdSimPredRealGST-v0' or not args.sort_humans:
         raise ValueError("Waffle profile requires GST and sorted observations")
@@ -20,9 +29,8 @@ def configure(config, args):
         arena_flatland = getattr(args, 'waffle_arena_flatland', False)
         if not (args.waffle_live_orca or args.waffle_replay or args.waffle_gazebo or arena_flatland):
             raise ValueError("Native action training requires a Waffle simulator")
-        if not arena_flatland:
-            args.waffle_speed=min(args.waffle_speed,COMMISSION_V)
-            args.waffle_angular_speed=min(args.waffle_angular_speed,COMMISSION_W)
+        _apply_native_simulator_speed_cap(args, arena_flatland, COMMISSION_V)
+        args.waffle_angular_speed=min(args.waffle_angular_speed,COMMISSION_W)
         config.waffle_safety=safety_parameters(args.waffle_safety_calibration,args.waffle_radius)
     elif args.waffle_init_cartesian or args.waffle_safety_calibration:
         raise ValueError("Native transfer and simulated gate require native action mode")
@@ -76,8 +84,13 @@ def configure(config, args):
             g=validate_gazebo_profile(config.fidelity,args.waffle_require_measured)
             if (config.fidelity.get('human_dynamics') or {}).get('random_goal_changing'):
                 args.waffle_random_goal_contract='persistent_v1'
-            from .checkpoints import gst_checkpoint_identity
-            args.waffle_gst_identity=gst_checkpoint_identity(config.pred.model_dir)
+            if getattr(args, 'waffle_sarl_policy', False):
+                # LM-SARL encodes the measured robot/human joint state directly;
+                # it does not load the separate GST trajectory predictor.
+                args.waffle_gst_identity=None
+            else:
+                from .checkpoints import gst_checkpoint_identity
+                args.waffle_gst_identity=gst_checkpoint_identity(config.pred.model_dir)
             args.waffle_gazebo_model_sha=source_digest(args.waffle_gazebo_model)
             worker=Path(args.waffle_gazebo_worker)
             import os

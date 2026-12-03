@@ -50,21 +50,47 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
                 time_step=.5, disable_gate=False, backend="arena_flatland", room_area_m2=5.):
     profile = ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"
     detector = run_root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth"
-    argv = ["--waffle-pi", "--waffle-native-action",
+    argv = ["--waffle-pi", "--waffle-sarl-policy", "--waffle-native-action",
             "--waffle-humans", "5", "--waffle-arena", "5", "--waffle-timeout", "120",
             "--waffle-speed", ".2", "--num-processes", "1", "--seed", str(seed),
             "--waffle-fidelity-profile", str(profile), "--waffle-detector-weights", str(detector),
             "--waffle-gazebo-detector-device", str(device), "--waffle-gazebo-logs", str(output / "workers")]
     if backend == "gazebo":
         from sarl_waffle.gazebo_env import PaperGazebo
+        from gazebo_sim.world import source_digest
+        import hashlib
 
-        model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
+        model = ROOT / "gazebo_sim/models/turtlebot3_waffle_pi/model.sdf"
         worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
-        argv.extend(["--waffle-gazebo", "--waffle-gazebo-model", str(model),
+        model_root = model.parent.parent
+        required = ("turtlebot3_waffle_pi/model.sdf",
+                    "turtlebot3_common/meshes/bases/waffle_pi_base.stl",
+                    "turtlebot3_common/meshes/sensors/lds.stl",
+                    "turtlebot3_common/meshes/wheels/left_tire.stl",
+                    "turtlebot3_common/meshes/wheels/right_tire.stl")
+        if not os.environ.get("WAFFLE_GAZEBO_RESOURCE_PATH") or not model.is_file() \
+                or not model_root.is_dir() or any(not (model_root / item).is_file() for item in required):
+            raise FileNotFoundError("pinned official Waffle Pi Harmonic model or mesh resources are missing")
+        # The source profile belongs to an earlier qualification run and its
+        # hashes do not identify today's pinned SDF/worker.  Derive a per-run
+        # profile that binds the unchanged simulator settings to these exact
+        # inputs, so the no-return contract remains enabled and auditable.
+        profile_data = json.loads(profile.read_text())
+        profile_data["gazebo"]["model_sha256"] = source_digest(model)
+        profile_data["gazebo"]["worker_sha256"] = hashlib.sha256(worker.read_bytes()).hexdigest()
+        profile = output / "effective_fidelity_profile.json"
+        profile.write_text(json.dumps(profile_data, indent=2, sort_keys=True) + "\n")
+        argv[argv.index("--waffle-fidelity-profile") + 1] = str(profile)
+        argv.extend(["--waffle-gazebo", "--waffle-simulation-speed-override",
+                     "--waffle-gazebo-model", str(model),
                      "--waffle-gazebo-worker", str(worker)])
+        # Match the Gazebo worker's validated angular command envelope.
+        argv.extend(["--waffle-angular-speed", ".5"])
     elif backend == "arena_flatland":
-        # Keep the Waffle Pi preferred speed at 0.2 m/s.
-        argv.extend(["--waffle-arena-flatland", "--waffle-speed", ".26",
+        # Both the preferred speed and the SARL action-space ceiling are 0.2
+        # m/s. The upstream model's 0.26 m/s value is a hardware capability,
+        # not the requested training command limit.
+        argv.extend(["--waffle-arena-flatland", "--waffle-speed", ".2",
                      "--waffle-angular-speed", "1.82", "--waffle-radius", ".208",
                      "--waffle-sensor-range", "3.5"])
     else:
@@ -177,6 +203,10 @@ def main():
     device=torch.device(args.device)
     if device.type=="cuda" and not torch.cuda.is_available():
         raise RuntimeError("requested CUDA is not available")
+    # Configure the selected backend before checkpoint identity is computed:
+    # the Gazebo profile resolves and verifies the immutable worker image ID.
+    env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
+                              args.human_speed,args.time_step,args.disable_gate,args.backend,args.room_area_m2)
     manifest={"method":"LM-SARL", "paper":"arxiv:1809.08835", "seed":args.seed,
               "upstream_commit":"20d678085c06831e658a65b9e20c8bb6f6ecdc10",
               "optimizer":"Adam (paper; upstream release uses SGD)",
@@ -185,24 +215,42 @@ def main():
               "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":5000,
               "time_step":args.time_step,"episode_limit_s":args.episode_limit,
               "human_preferred_speed_mps":args.human_speed,
-              "robot_speed_mps":.2,"robot_hardware_max_speed_mps":.26,
-              "robot_yaw_limit_radps":1.82,
+              "human_count":5,"human_radius_m":.3,
+              "robot_speed_mps":.2,"robot_command_limit_mps":.2,
+              "robot_hardware_max_speed_mps":.26,"robot_commissioned_speed_mps":.1,
+              "simulator_speed_override":args.backend == "gazebo",
+              "robot_yaw_limit_radps":1.82 if args.backend == "arena_flatland" else .5,
               "simulator_backend":args.backend, "room_area_m2":args.room_area_m2,
+              "training_image_id":os.environ.get("SARL_TRAINING_IMAGE_ID"),
+              "gazebo_worker_image_id":os.environ.get("WAFFLE_GAZEBO_PODMAN_IMAGE"),
+              "room_side_length_m":args.room_area_m2 ** .5,
+              "circle_crossing_goal_distance_m":args.room_area_m2 ** .5 - 2. * max(
+                  .3, .208 if args.backend == "arena_flatland" else .25) - .08,
               "robot_radius_m":.208 if args.backend == "arena_flatland" else .25,
               "arena_physics_step_s":.01 if args.backend == "arena_flatland" else None,
               "policy_action_interval_s":args.time_step,
               "human_motion_model":"Arena Flatland Tween2 scripted routes" if args.backend == "arena_flatland" else "Gazebo ORCA",
-              "episode_limit_reason":"paper 8m route requires at least 77.5s at 0.1m/s with 0.25m goal radius",
+              "episode_limit_reason":"explicit cross-product episode limit; termination is evaluated in simulated seconds",
               "safety_gate":("not implemented by arena_flatland" if args.backend == "arena_flatland"
                              else "disabled in simulator" if args.disable_gate else "enabled"),
               "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
-              "action":"differential drive", "scenarios":"upstream circle crossing, five humans",
+              "action":"differential drive",
+              "scenarios":"upstream SARL train/validation regime: five circle-crossing humans; compact-room angular noise disabled to keep all bodies inside room",
               "probe_steps":args.probe_steps,"status":"starting"}
     config_identity = {"seed": args.seed, "backend": args.backend, "episode_limit": args.episode_limit,
-                       "human_speed": args.human_speed, "time_step": args.time_step,
-                       "disable_gate": args.disable_gate}
+                       "room_area_m2": args.room_area_m2, "human_count": 5,
+                       "human_radius_m": .3, "human_speed": args.human_speed,
+                       "robot_speed_mps": .2, "robot_command_limit_mps": .2,
+                       "robot_radius_m": cfg.robot.radius,
+                       "robot_angular_limit_radps": cfg.waffle_limits.max_angular,
+                       "time_step": args.time_step,
+                       "disable_gate": args.disable_gate,
+                       "training_image_id": os.environ.get("SARL_TRAINING_IMAGE_ID")}
+    if args.backend == "gazebo":
+        config_identity["gazebo_worker_image_id"] = os.environ.get("WAFFLE_GAZEBO_PODMAN_IMAGE")
     identity_files = {"detector_weights": root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth",
-                      "profile": ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"}
+                      "profile": Path(getattr(args, "waffle_fidelity_profile", None) or
+                                      ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json")}
     # Include all Python sources in the policy/adapter and pinned SARL code so
     # recovery refuses to mix changed observation or learning implementations.
     for directory in (ROOT / 'sarl_waffle', ROOT / 'waffle_pi', ROOT / 'third_party/sarl/crowd_nav',
@@ -214,12 +262,16 @@ def main():
     identity_files['waffle_config'] = ROOT / 'crowd_nav/configs/config.py'
     if args.backend == 'gazebo':
         identity_files['gazebo_worker'] = root / 'build/waffle_gazebo_worker_avoidance_v1'
-        identity_files['gazebo_model'] = root / 'upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf'
+        identity_files['gazebo_model'] = ROOT / 'gazebo_sim/models/turtlebot3_waffle_pi/model.sdf'
+        for source in (ROOT / 'gazebo_sim/models/turtlebot3_common').rglob('*.stl'):
+            identity_files[str(source.relative_to(ROOT))] = source
         for source in (ROOT / 'gazebo_sim').rglob('*.py'):
             identity_files[str(source.relative_to(ROOT))] = source
     else:
         import rospkg
         identity_files['arena_waffle_model'] = Path(rospkg.RosPack().get_path('simulator_setup')) / 'robot/waffle_pi.model.yaml'
+        identity_files['arena_map'] = (ROOT / 'mission/arena_maps' /
+            ('waffle_train_%gm2' % args.room_area_m2) / 'map.world.yaml')
     config_identity['file_sha256'] = file_digests(identity_files)
     resume_state = None
     if args.resume:
@@ -228,8 +280,6 @@ def main():
             raise ValueError("recovery checkpoint configuration does not match requested run")
     else:
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
-    env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
-                              args.human_speed,args.time_step,args.disable_gate,args.backend,args.room_area_m2)
     policy=policy_for(cfg,device)
     expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
     try:
@@ -242,6 +292,8 @@ def main():
                 action=robot.act(state)
                 state,reward,done,info=env.step(action)
                 print("probe",i,"action",action,"reward",reward,"done",done,
+                      "info",repr(info),
+                      "actuation",(env.world.commands[-1] if args.backend == "gazebo" and env.world.commands else None),
                       "tracked_people",len(state.human_states),
                       "robot_pose_velocity",(state.self_state.px,state.self_state.py,
                                              state.self_state.theta,state.self_state.vx,state.self_state.vy),

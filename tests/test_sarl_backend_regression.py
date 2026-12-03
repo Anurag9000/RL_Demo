@@ -4,9 +4,10 @@ from pathlib import Path
 from types import SimpleNamespace as N
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'third_party/sarl'))
-from sarl_waffle.arena_flatland_env import PaperArenaFlatland
+from sarl_waffle.arena_flatland_env import PaperArenaFlatland, set_physical_collision_radius
 from sarl_waffle.gazebo_env import PaperGazebo
 from crowd_sim.envs.utils.info import Collision, ReachGoal, Timeout
+from gazebo_sim.world import source_digest
 
 class Tracker:
  def __init__(self): self.state=np.zeros((5,4)); self.seen=np.zeros(5,bool); self.overflow=False; self.stamp=None
@@ -17,9 +18,18 @@ class Engine:
  def reset(self): pass
 for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,(-1,0))]:
  e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1,sensor_range=3.5));
- e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_subgoal=N(x=0.,y=4.)))
+ e._goal_pose=N(x=0.,y=4.,theta=0.)
+ e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_subgoal=N(x=99.,y=99.)))
  s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2,0.),atol=1e-6)
 print('PASS flatland detection transform and world-frame velocity')
+arena_reward=N(robot_radius=.283,safe_dist=.433)
+set_physical_collision_radius(N(reward_calculator=arena_reward),.208)
+assert arena_reward.robot_radius==.208 and arena_reward.safe_dist==.433
+print('PASS Flatland physical collision radius retains Arena safety-distance shaping')
+from sarl_waffle.arena_flatland_env import set_sarl_final_goal
+collector=N(_subgoal=N(x=1.,y=0.)); requested=N(x=2.5,y=-1.5,theta=0.); set_sarl_final_goal(collector,requested)
+assert collector._subgoal is requested and (collector._subgoal.x,collector._subgoal.y)==(2.5,-1.5)
+print('PASS Flatland SARL retains final episode goal over planner subgoals')
 for outcome,expected in [(2,Collision),(1,ReachGoal),(0,Timeout)]:
  e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3),robot=N(sensor_range=3.5)); e._crowd_velocities=lambda:[]; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker());
  _,_,done,info=e.step(N(v=0.,r=0.)); assert done and isinstance(info,expected)
@@ -27,7 +37,7 @@ print('PASS gazebo final-step collision, goal and timeout priority')
 from sarl_waffle.scenarios import PaperScenarios
 class FakeScenario:
  def __init__(self):
-  self.case_counter={'train':0}; self.case_size={'train':100}; self.robot=N(px=0,py=0,theta=0,gx=0,gy=1); self.humans=[]
+  self.case_counter={'train':0}; self.case_size={'train':100}; self.robot=N(px=0,py=0,theta=0,gx=0,gy=1); self.humans=[]; self.discomfort_dist=.2
  def reset(self,phase,test_case=None):
   np.random.seed(17); np.random.random(20); self.case_counter[phase]+=1
 p=PaperScenarios.__new__(PaperScenarios); p.env=FakeScenario()
@@ -56,36 +66,30 @@ from crowd_nav.utils.explorer import Explorer
 class EpisodePolicy:
  last_state=None
  def set_phase(self,phase): pass
+ def transform(self,state): return torch.tensor([[float(state)]])
 class EpisodeRobot:
  time_step=.5; v_pref=.1; policy=EpisodePolicy()
  def act(self,state): return None
 class EpisodeEnv:
  time_limit=50.;global_time=.5
  def __init__(self,outcome): self.outcome=outcome
- def reset(self,phase): return None
- def step(self,action): return None,0.,True,self.outcome()
-for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1),(Timeout,'timeouts',0)]:
+ def reset(self,phase): return 0.
+ def step(self,action): return 1.,0.,True,self.outcome()
+for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1),(Timeout,'timeouts',1)]:
  ex=Explorer(EpisodeEnv(outcome),EpisodeRobot(),torch.device('cpu'),ReplayMemory(10),.9)
- ex.update_memory=lambda *args: None
+ ex.update_memory=lambda *args, **kwargs: None
  result=ex.run_k_episodes(1,'train',update_memory=True)
  assert result[field]==1 and result['stored_episodes']==stored and result['stored_transitions']==stored
 print('PASS episode outcome and stored replay accounting')
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.,get_sync_obs=lambda:(None,None)))
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e._goal_pose=N(x=0.,y=4.,theta=0.); e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.,get_sync_obs=lambda:(None,None)))
 try: e._observe()
 except RuntimeError as exc: assert 'stale' in str(exc)
 else: raise AssertionError('stale scan accepted')
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=0.)))
-try: e.reset('train')
-except RuntimeError as exc: assert 'subgoal' in str(exc)
-else: raise AssertionError('incorrect goal accepted')
-print('PASS stale scan and incorrect goal are rejected')
-import threading
-from unittest.mock import patch
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=0.))); e._observe=lambda:'ready'
-timer=threading.Timer(.05,lambda:setattr(e.env.observation_collector,'_subgoal',N(x=0.,y=4.))); timer.start()
-try: assert e.reset('train')=='ready'
-finally: timer.join()
-print('PASS delayed episode goal is accepted')
+print('PASS stale scan is rejected')
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=1.))); e._observe=lambda:'ready'
+assert e.reset('train')=='ready'
+assert (e.env.observation_collector._subgoal.x,e.env.observation_collector._subgoal.y)==(0.,4.)
+print('PASS Flatland long-route reset ignores an intermediate planner subgoal')
 from sarl_waffle.arena_flatland_env import retain_synchronized_twist
 paired_twist=N(linear=N(x=.17,y=-.03)); paired_pose=N(x=1.,y=2.,theta=.5)
 collector=N(_robot_vel=None,process_robot_state_msg=lambda msg:(paired_pose,paired_twist))
@@ -118,6 +122,21 @@ for method in ('optimize_epoch','optimize_batch'):
   except RuntimeError as exc:
    assert failure!='none' and ('gradient' if failure=='gradient' else 'parameter') in str(exc)
 print('PASS finite, non-finite gradient, and corrupt parameter checks in both optimization paths')
+from waffle_pi.profile import _apply_native_simulator_speed_cap
+for backend,override,expected in [('gazebo',True,.2),('gazebo',False,.1),('flatland',False,.2)]:
+ args=N(waffle_speed=.2,waffle_simulation_speed_override=override,waffle_gazebo=backend=='gazebo')
+ actual=_apply_native_simulator_speed_cap(args,backend=='flatland',.1)
+ assert abs(actual-expected)<1e-9
+try:
+ _apply_native_simulator_speed_cap(N(waffle_speed=.2,waffle_simulation_speed_override=True,waffle_gazebo=False),False,.1)
+except ValueError as exc:
+ assert 'restricted to Gazebo or Arena Flatland' in str(exc)
+else: raise AssertionError('simulator-only speed override accepted outside a supported simulator')
+print('PASS Gazebo SARL 0.2 m/s simulation override and retained 0.1 m/s hardware cap')
+model=Path(__file__).resolve().parents[1]/'gazebo_sim/models/turtlebot3_waffle_pi/model.sdf'
+identity=source_digest(model)
+assert len(identity)==64
+print('PASS pinned official Waffle Pi Harmonic SDF joints, sensors, and mesh resources')
 replay=ReplayMemory(4)
 for i in range(3): replay.push((i,i))
 replay.clear(); replay.push((9,9)); replay.push((10,10))
@@ -163,3 +182,30 @@ with tempfile.TemporaryDirectory() as tmp:
  except FileNotFoundError: pass
  else: raise AssertionError('missing identity input accepted')
 print('PASS checkpoint identity detects changed or missing inputs')
+
+# RL timeouts are truncations, not terminal failures: bootstrap their final
+# state into replay. Imitation data remains limited to completed episodes.
+from crowd_nav.utils.explorer import Explorer
+class ScalarPolicy:
+ last_state=None
+ def set_phase(self,phase): pass
+ def transform(self,state): return torch.tensor([[float(state)]])
+class ScalarRobot:
+ time_step=.5; v_pref=.2; policy=ScalarPolicy()
+ def act(self,state): self.policy.last_state=self.policy.transform(state); return None
+class ScalarTimeoutEnv:
+ time_limit=1.; global_time=.5
+ def reset(self,phase): return 0.
+ def step(self,action): return 1.,0.,True,Timeout()
+class UnitTarget(torch.nn.Module):
+ def forward(self,state): return torch.ones((state.shape[0],1),device=state.device)
+for imitation,expected_size in ((False,1),(True,0)):
+ memory=ReplayMemory(4)
+ ex=Explorer(ScalarTimeoutEnv(),ScalarRobot(),torch.device('cpu'),memory,.9)
+ ex.update_target_model(UnitTarget())
+ result=ex.run_k_episodes(1,'train',update_memory=True,imitation_learning=imitation)
+ assert result['timeouts']==1 and len(memory)==expected_size
+ if not imitation:
+  value=float(memory.memory[0][1])
+  assert abs(value-(.9**(.5*.2)))<1e-6, (value,.9**(.5*.2))
+print('PASS RL timeout bootstraps final state into replay; imitation excludes timeout')

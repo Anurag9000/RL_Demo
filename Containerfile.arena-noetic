@@ -26,14 +26,37 @@ RUN if [[ ! -e /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep in
 
 WORKDIR /root/arena_ws/src/arena-rosnav
 COPY third_party/arena-rosnav /root/arena_ws/src/arena-rosnav
-RUN source /opt/ros/noetic/setup.bash \
+# Keep the experiment maps sourced from the parent repository so image builds
+# do not depend on an unpublished commit in the upstream Arena submodule.
+COPY mission/arena_maps/waffle_train_5m2 /root/arena_ws/src/arena-rosnav/simulator_setup/maps/waffle_train_5m2
+COPY mission/arena_maps/waffle_train_10m2 /root/arena_ws/src/arena-rosnav/simulator_setup/maps/waffle_train_10m2
+COPY mission/arena_maps/waffle_train_15m2 /root/arena_ws/src/arena-rosnav/simulator_setup/maps/waffle_train_15m2
+RUN patch -p1 <<'PATCH_ARENA_DEPS'
+--- a/arena_navigation/arena_intermediate_planner/CMakeLists.txt
++++ b/arena_navigation/arena_intermediate_planner/CMakeLists.txt
+@@ -45,6 +45,13 @@ add_executable(arena_intermediate_planner
+               src/intermediate_planner.cpp
+ )
+
++# The source includes generated arena_plan_msgs headers. Ensure all message
++# generators finish before compiling this target under parallel catkin_make.
++add_dependencies(arena_intermediate_planner
++  ${${PROJECT_NAME}_EXPORTED_TARGETS}
++  ${catkin_EXPORTED_TARGETS}
++)
++
+ target_link_libraries(arena_intermediate_planner
+   ${catkin_LIBRARIES}
+   ${PCL_LIBRARIES}
+PATCH_ARENA_DEPS
+RUN bash -lc 'source /opt/ros/noetic/setup.bash \
     && rosws update \
     && touch /root/arena_ws/src/arena-rosnav/utils/rviz_plugins/CATKIN_IGNORE \
        /root/arena_ws/src/forks/pedsim_ros/2ndparty/spencer_tracking_rviz_plugin/CATKIN_IGNORE \
     && cd /root/arena_ws \
     && rosdep install --from-paths src --ignore-src -r -y \
        --skip-keys="tf2_eigen gazebo_ros stage_ros rviz gazebo_msgs" \
-    && catkin_make -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 -DCMAKE_CXX_STANDARD=14
+    && catkin_make -j4 -l4 -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 -DCMAKE_CXX_STANDARD=14'
 
 RUN python3 -m pip install --no-cache-dir pip==23.3.2 setuptools==65.5.1 wheel \
     && python3 -m pip install --no-cache-dir \
@@ -59,13 +82,17 @@ COPY arguments.py /opt/rl-demo/arguments.py
 COPY crowd_nav/configs/config.py /opt/rl-demo/crowd_nav/configs/config.py
 COPY scripts/train_sarl_waffle.py /opt/rl-demo/scripts/train_sarl_waffle.py
 COPY sarl_waffle /opt/rl-demo/sarl_waffle
+COPY gazebo_sim /opt/rl-demo/gazebo_sim
+COPY rl /opt/rl-demo/rl
+COPY gst_updated/src/gumbel_social_transformer /opt/rl-demo/gst_updated/src/gumbel_social_transformer
+COPY gst_updated/scripts/wrapper /opt/rl-demo/gst_updated/scripts/wrapper
 COPY third_party/sarl /opt/rl-demo/third_party/sarl
 COPY waffle_pi /opt/rl-demo/waffle_pi
 COPY mission/profiles/waffle_gazebo_avoidance_500x3.json /opt/rl-demo/mission/profiles/waffle_gazebo_avoidance_500x3.json
 
 ENV PYTHONPATH=/root/arena_ws/src/forks/stable-baselines3:/root/arena_ws/src/arena-rosnav:/root/arena_ws/devel/lib/python3/dist-packages:/opt/rl-demo
 ENV ROS_MASTER_URI=http://127.0.0.1:11311 ROS_HOSTNAME=127.0.0.1
-RUN source /opt/ros/noetic/setup.bash \
+RUN bash -lc 'source /opt/ros/noetic/setup.bash \
     && source /root/arena_ws/devel/setup.bash \
-    && python3 -c "from stable_baselines3.common.env_checker import check_env; print('arena dependencies import successfully')"
+    && python3 -c "from stable_baselines3.common.env_checker import check_env; print(\"arena dependencies import successfully\")"'
 ENTRYPOINT ["/bin/bash", "-lc", "source /opt/ros/noetic/setup.bash && source /root/arena_ws/devel/setup.bash && exec \"$@\"", "--"]

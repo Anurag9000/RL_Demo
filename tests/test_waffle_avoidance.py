@@ -30,6 +30,29 @@ def test_scan_geometry_and_directional_gate():
     assert command == (0., 0.) and reason == 'braking'
 
 
+def test_simulation_gate_honors_point_two_cap_and_keeps_clear_turn():
+    scan = np.full(360, 3.5)
+    scan[0] = .36  # close return behind the robot, outside the forward sweep
+    opts = dict(fresh=True, armed=True, estop=False, angle_min=-math.pi,
+                angle_increment=math.pi/180, offset=(0.,0.,0.), max_linear=.2)
+    command, reason = directional_command(.2, 0., scan, .12, 3.5, **opts)
+    assert np.isclose(command[0], .2) and reason == 'ok'
+    scan[180] = .50  # forward hazard blocks translation but leaves a turn
+    command, reason = directional_command(.2, .25, scan, .12, 3.5, **opts)
+    assert command[0] == 0. and np.isclose(command[1], .25)
+    assert reason == 'translation_envelope'
+
+
+def test_numerical_rest_drift_does_not_trigger_residual_braking():
+    scan = np.full(360, 3.5)
+    scan[180] = .35
+    opts = dict(fresh=True, armed=True, estop=False, angle_min=-math.pi,
+                angle_increment=math.pi/180, offset=(0.,0.,0.),
+                measured_speed=3e-6, measured_angular=.015)
+    command, reason = directional_command(0., .25, scan, .12, 3.5, **opts)
+    assert command == (0., .25) and reason == 'ok'
+
+
 def test_body_frame_matches_rotated_translated_scene():
     initial = torch.tensor([[[1., 2., .25, 2., 2., .10, 0.]]])
     rotated = torch.tensor([[[5., 6., .25, 5., 7., .10, math.pi/2]]])

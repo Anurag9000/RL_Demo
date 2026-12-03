@@ -37,6 +37,16 @@ def retain_synchronized_twist(collector):
     collector.process_robot_state_msg = process_with_twist
 
 
+def set_sarl_final_goal(collector, goal_pose):
+    """Keep Arena's planner subgoal from replacing SARL's episode goal."""
+    collector._subgoal = goal_pose
+
+
+def set_physical_collision_radius(env, radius):
+    """Use the Waffle footprint for contact termination, retaining safe_dist."""
+    env.reward_calculator.robot_radius = float(radius)
+
+
 class PaperArenaFlatland:
     """PaperGazebo-compatible runner backed by the pinned Arena Flatland env."""
 
@@ -116,10 +126,15 @@ class PaperArenaFlatland:
             raise RuntimeError("Pinned Arena checkout did not create its expected scenario task")
         self.obstacles = self.env.task.obstacles_manager
         self.robot_manager = self.env.task.robot_manager
+        # Arena's upstream reward radius is the configured robot radius plus
+        # 7.5 cm. Keep its safe-distance shaping margin, but only end a SARL
+        # episode for collision at the physical Waffle Pi footprint radius.
+        set_physical_collision_radius(self.env, self.cfg.robot.radius)
         # Arena's internal synchronizer discards the twist returned alongside
         # the paired odometry pose. Retain it when that same message is read.
         retain_synchronized_twist(self.env.observation_collector)
         self._next_case = None
+        self._goal_pose = None
         self.env.task = _PaperTask(self)
 
         self.engine = None
@@ -233,8 +248,12 @@ class PaperArenaFlatland:
                 raise RuntimeError("Arena failed to spawn pedestrian model %d" % index)
             move_publishers.append(publisher)
 
-        # Tween2 starts moving only after its start-position topic receives an
-        # Empty message. Step through one LiDAR update after all actors start.
+        # This model uses empty trigger_zones, so Arena Tween2 marks it active
+        # during plugin initialization. The reset message rewinds it to its
+        # declared start pose and preserves that active state. The following
+        # ten 0.01 s physics ticks therefore advance pedestrians for 0.1 s
+        # before SARL receives the first observation; retain this timing in the
+        # episode manifest/probe rather than describing it as a stationary wait.
         for publisher in move_publishers:
             deadline = time.monotonic() + 5.0
             while publisher.get_num_connections() == 0 and time.monotonic() < deadline:
@@ -324,7 +343,10 @@ class PaperArenaFlatland:
         # velocity in odometry twist, despite the usual ROS child-frame rule.
         vx, vy = float(twist.linear.x), float(twist.linear.y)
         theta = float(pose.theta)
-        goal = collector._subgoal
+        if self._goal_pose is None:
+            raise RuntimeError("Arena SARL observation has no episode goal")
+        set_sarl_final_goal(collector, self._goal_pose)
+        goal = self._goal_pose
         robot_node = np.asarray([
             pose.x, pose.y, self.cfg.robot.radius, goal.x, goal.y,
             self.cfg.robot.v_pref, theta,
@@ -345,26 +367,20 @@ class PaperArenaFlatland:
             self.engine.reset()
         self.tracker = Tracker(self.track_slots)
         self.global_time = 0.0
-        self.env.reset()
         expected = case["robot_goal"]
-        # The plan manager publishes asynchronously after reset. Use wall
-        # time, since the training world is paused while no step is requested.
-        deadline = time.monotonic() + 5.0
-        while True:
-            goal = self.env.observation_collector._subgoal
-            if (math.isfinite(float(goal.x)) and math.isfinite(float(goal.y))
-                    and math.hypot(float(goal.x) - float(expected[0]),
-                                   float(goal.y) - float(expected[1])) <= 1e-3):
-                break
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Arena subgoal does not match the requested episode goal")
-            time.sleep(0.01)
+        self._goal_pose = self.Pose2D(float(expected[0]), float(expected[1]), 0.0)
+        self.env.reset()
+        # The plan manager can publish an intermediate navigation subgoal for
+        # long routes. SARL's goal feature and terminal reward must use the
+        # requested endpoint, so restore it after each planner callback.
+        set_sarl_final_goal(self.env.observation_collector, self._goal_pose)
         return self._observe()
 
     def step(self, action):
         if self.global_time >= self.time_limit:
             return self.current, 0.0, True, Timeout()
         v, w = float(action.v), float(action.r) / self.time_step
+        set_sarl_final_goal(self.env.observation_collector, self._goal_pose)
         _, _, done, arena_info = self.env.step(np.asarray([v, w], dtype=np.float32))
         self.global_time += self.time_step
         state = self._observe()

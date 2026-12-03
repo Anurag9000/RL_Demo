@@ -12,8 +12,10 @@ the prior Gazebo path.
 Use the Arena model token `waffle_pi` (the model is the TurtleBot3 Waffle Pi).
 The upstream model declares a 0.208 m circular footprint, 0.26 m/s maximum
 linear speed, 1.82 rad/s maximum yaw speed, and 3.5 m 360 degree LiDAR. The
-Flatland model uses differential drive and Box2D planar physics. These are the
-upstream nominal model values, not measured calibration results for our robot.
+cross-product experiment caps the SARL action space at 0.20 m/s while retaining
+the 0.26 m/s hardware capability as a separate bound. The Flatland model uses
+differential drive and Box2D planar physics. These are upstream nominal values,
+not measured calibration results for our robot.
 
 Run this legacy ROS 1 simulator in its own Ubuntu 20.04 / ROS Noetic workspace
 or container. Follow the pinned checkout's `docs/Installation.md` and
@@ -41,8 +43,10 @@ SARL action enumeration, ORCA demonstration expert, replay format, optimizer,
 and checkpoint schema are unchanged. The adapter maps Arena's measured odometry
 and scan through DR-SPAAM and the existing Kalman tracker; LM-SARL sees only
 robot pose/velocity, goal, and tracked people. It does not read Flatland world
-truth. Actions are clipped by the preimplemented model's 0.26 m/s and 1.82
-rad/s limits, with the model's 0.208 m footprint.
+truth. For the speed/timeout sweep, SARL actions and demonstrations are limited
+to 0.20 m/s; yaw is limited to the model's 1.82 rad/s, with its 0.208 m
+footprint. The model can physically represent up to 0.26 m/s, but that capability
+is not exposed as a policy action in this sweep.
 
 The Arena branch's preconfigured Waffle Pi has a 3.5 m, 360-degree LiDAR and
 differential drive. That upstream model does not include a camera sensor; the
@@ -121,7 +125,7 @@ podman run --rm --network host --ipc host \
 
 The driver library filename is host-specific; inspect the host's NVIDIA driver
 before reusing that command elsewhere. Probe mode is a smoke test, not training.
-On the qualified H100, launch the configured 28-run sweep through the prepared
+On the qualified H100, launch the configured 84-run sweep through the prepared
 container with:
 
 ```bash
@@ -131,10 +135,11 @@ python3 scripts/launch_sarl_waffle_sweep.py \
   --gpu-passthrough direct
 ```
 
-The launcher dry run confirms all 28 combinations and target paths. It does not
-start processes; omitting `--dry-run` starts every configured job concurrently.
-The matrix remains `configured_not_launched` until that explicit launch. Probe
-mode is a smoke test, not training.
+The launcher dry run confirms all 84 combinations and target paths across both
+backends, three room areas, two human speeds and seven horizons. It does not
+start processes; omitting `--dry-run` runs jobs sequentially and stops at the
+first failure. The matrix remains `configured_not_launched` until that explicit
+launch. Probe mode is a smoke test, not training.
 
 ## Reproducibility
 
