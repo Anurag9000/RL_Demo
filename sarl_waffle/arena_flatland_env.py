@@ -319,12 +319,19 @@ class PaperArenaFlatland:
         self.tracker = Tracker(self.track_slots)
         self.global_time = 0.0
         self.env.reset()
-        goal = self.env.observation_collector._subgoal
         expected = case["robot_goal"]
-        if not (math.isfinite(float(goal.x)) and math.isfinite(float(goal.y))
-                and math.hypot(float(goal.x) - float(expected[0]),
-                               float(goal.y) - float(expected[1])) <= 1e-3):
-            raise RuntimeError("Arena subgoal does not match the requested episode goal")
+        # The plan manager publishes asynchronously after reset. Use wall
+        # time, since the training world is paused while no step is requested.
+        deadline = time.monotonic() + 5.0
+        while True:
+            goal = self.env.observation_collector._subgoal
+            if (math.isfinite(float(goal.x)) and math.isfinite(float(goal.y))
+                    and math.hypot(float(goal.x) - float(expected[0]),
+                                   float(goal.y) - float(expected[1])) <= 1e-3):
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Arena subgoal does not match the requested episode goal")
+            time.sleep(0.01)
         return self._observe()
 
     def step(self, action):

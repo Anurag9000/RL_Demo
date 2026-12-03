@@ -79,3 +79,10 @@ try: e.reset('train')
 except RuntimeError as exc: assert 'subgoal' in str(exc)
 else: raise AssertionError('incorrect goal accepted')
 print('PASS stale scan and incorrect goal are rejected')
+import threading
+from unittest.mock import patch
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=0.))); e._observe=lambda:'ready'
+timer=threading.Timer(.05,lambda:setattr(e.env.observation_collector,'_subgoal',N(x=0.,y=4.))); timer.start()
+try: assert e.reset('train')=='ready'
+finally: timer.join()
+print('PASS delayed episode goal is accepted')
