@@ -1,5 +1,6 @@
 """Generate the upstream paper circle-crossing cases for Gazebo."""
 import configparser
+import numpy as np
 from types import SimpleNamespace
 from pathlib import Path
 from crowd_sim.envs.crowd_sim import CrowdSim
@@ -31,7 +32,13 @@ class PaperScenarios:
     def generate(self, phase, case=None):
         if phase not in ("train", "val", "test"):
             raise ValueError("invalid upstream split")
-        self.env.reset(phase, test_case=case)
+        # The upstream generator reseeds the process-global NumPy RNG. Keep
+        # its reproducible case sequence without resetting policy exploration.
+        random_state = np.random.get_state()
+        try:
+            self.env.reset(phase, test_case=case)
+        finally:
+            np.random.set_state(random_state)
         robot = self.env.robot
         return dict(id="paper-" + phase + "-" + str(self.env.case_counter[phase] - 1),
                     split="validation" if phase == "val" else phase,
