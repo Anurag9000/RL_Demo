@@ -64,7 +64,8 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
     elif backend == "arena_flatland":
         # Keep the SARL preference at 0.1 m/s while allowing the physical
         # Waffle Pi model's full 0.26 m/s limit and exact 0.208 m footprint.
-        argv.extend(["--waffle-speed", ".26", "--waffle-radius", ".208"])
+        argv.extend(["--waffle-arena-flatland", "--waffle-speed", ".26",
+                     "--waffle-angular-speed", "1.82", "--waffle-radius", ".208"])
     else:
         raise ValueError("unsupported simulator backend: " + str(backend))
     args = get_args(argv)

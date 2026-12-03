@@ -17,10 +17,12 @@ def configure(config, args):
         learner_state=args.continue_state)
     if args.waffle_native_action:
         from .native import COMMISSION_V,COMMISSION_W,safety_parameters
-        if not (args.waffle_live_orca or args.waffle_replay or args.waffle_gazebo):
+        arena_flatland = getattr(args, 'waffle_arena_flatland', False)
+        if not (args.waffle_live_orca or args.waffle_replay or args.waffle_gazebo or arena_flatland):
             raise ValueError("Native action training requires a Waffle simulator")
-        args.waffle_speed=min(args.waffle_speed,COMMISSION_V)
-        args.waffle_angular_speed=min(args.waffle_angular_speed,COMMISSION_W)
+        if not arena_flatland:
+            args.waffle_speed=min(args.waffle_speed,COMMISSION_V)
+            args.waffle_angular_speed=min(args.waffle_angular_speed,COMMISSION_W)
         config.waffle_safety=safety_parameters(args.waffle_safety_calibration,args.waffle_radius)
     elif args.waffle_init_cartesian or args.waffle_safety_calibration:
         raise ValueError("Native transfer and simulated gate require native action mode")
@@ -36,14 +38,15 @@ def configure(config, args):
         raise ValueError('Measured fidelity profile required')
     if args.waffle_fidelity_profile:
         from .fidelity import read_profile
-        if not (args.waffle_native_action and (args.waffle_live_orca or args.waffle_gazebo)):
+        arena_flatland = getattr(args, 'waffle_arena_flatland', False)
+        if not (args.waffle_native_action and (args.waffle_live_orca or args.waffle_gazebo or arena_flatland)):
             raise ValueError('Fidelity mode requires native Gazebo or live tensor ORCA')
         if args.waffle_calibration or args.waffle_actuation_delay or args.waffle_compile_dynamics:
             raise ValueError('Fidelity profile owns actuator timing; do not combine with legacy calibration, delay or dynamics compilation')
         if args.waffle_require_measured and not args.waffle_safety_calibration:
             raise ValueError('Separate measured safety record required')
         config.fidelity,args.waffle_fidelity_sha=read_profile(args.waffle_fidelity_profile,args.waffle_require_measured)
-        if (not args.waffle_gazebo and
+        if (not args.waffle_gazebo and not arena_flatland and
                 (config.fidelity.get('gazebo',{}).get('obstacle_policy') or
                  any(case.get('rectangles_m') for case in config.fidelity.get('scene',{}).get('scenarios',[])))):
             raise ValueError('Obstacle policy and per-case geometry require native Gazebo')

@@ -285,6 +285,8 @@ def get_args(argv=None):
     parser.add_argument('--waffle-detector-weights',default=None,help='Actual DR-SPAAM inference on simulated scans')
     parser.add_argument('--waffle-detector-sha',default=None,help=argparse.SUPPRESS)
     parser.add_argument('--waffle-gazebo',action='store_true',help='Actual Gazebo Harmonic Waffle Pi, no tensor fallback')
+    parser.add_argument('--waffle-arena-flatland',action='store_true',
+                        help='Arena-Rosnav Flatland Waffle Pi backend')
     parser.add_argument('--waffle-gazebo-model',default=None,help='Installed official Jazzy Waffle Pi model.sdf')
     parser.add_argument('--waffle-gazebo-worker',default='build/gazebo/waffle_gazebo_worker')
     parser.add_argument('--waffle-gazebo-logs',default='gazebo_runs/workers')
@@ -302,6 +304,8 @@ def get_args(argv=None):
     if not 0<args.ddp_bucket_mb<=1024 or not 0<=args.ppo_stop_kl<1:
         parser.error('Invalid DDP bucket or PPO KL stop limit')
     if args.waffle_gazebo:
+        if args.waffle_arena_flatland:
+            parser.error('Choose exactly one simulator backend')
         if not args.waffle_pi or not args.waffle_native_action:
             parser.error('Gazebo requires --waffle-pi --waffle-native-action')
         if args.waffle_live_orca or args.waffle_replay or args.waffle_build_pool:
