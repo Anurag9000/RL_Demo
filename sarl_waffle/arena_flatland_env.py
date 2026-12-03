@@ -36,6 +36,7 @@ class PaperArenaFlatland:
             import rospkg
             from geometry_msgs.msg import Pose2D
             from rl_agent.envs.flatland_gym_env import FlatlandEnv
+            from task_generator.robot_manager import RobotManager
         except ImportError as exc:
             self._stop_arena()
             raise RuntimeError(
@@ -65,6 +66,9 @@ class PaperArenaFlatland:
         rospy.set_param("/robot_action_rate", 1.0 / self.time_step)
         rospy.set_param("/model", "waffle_pi")
         rospy.set_param("/task_mode", "scenario")
+        # Match Arena's dedicated training launch: it does not wait for the
+        # legacy move_base/make_plan service that the headless launch omits.
+        rospy.set_param("/_dedicated_train_launch", True)
 
         arena = Path(rospkg.RosPack().get_path("simulator_setup"))
         drl = Path(rospkg.RosPack().get_path("arena_local_planner_drl"))
@@ -80,11 +84,16 @@ class PaperArenaFlatland:
         }
         max_steps = int(math.ceil(self.time_limit / self.time_step)) + 2
         try:
-            self.env = FlatlandEnv(
-                "", "rule_00", False, goal_radius=0.25,
-                max_steps_per_episode=max_steps, train_mode=True,
-                task_mode="scenario", PATHS=paths, curr_stage=0,
-            )
+            # start_arena_flatland.launch already spawns the pinned waffle_pi
+            # model. Let RobotManager use its services without trying to add a
+            # second model with the same name.
+            from unittest.mock import patch
+            with patch.object(RobotManager, "_spawn_robot", lambda _self, _path: None):
+                self.env = FlatlandEnv(
+                    "", "rule_00", False, goal_radius=0.25,
+                    max_steps_per_episode=max_steps, train_mode=True,
+                    task_mode="scenario", PATHS=paths, curr_stage=0,
+                )
         except Exception:
             self._stop_arena()
             raise
