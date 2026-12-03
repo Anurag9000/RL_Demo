@@ -117,3 +117,8 @@ for method in ('optimize_epoch','optimize_batch'):
   except RuntimeError as exc:
    assert failure!='none' and ('gradient' if failure=='gradient' else 'parameter') in str(exc)
 print('PASS finite, non-finite gradient, and corrupt parameter checks in both optimization paths')
+replay=ReplayMemory(4)
+for i in range(3): replay.push((i,i))
+replay.clear(); replay.push((9,9)); replay.push((10,10))
+assert replay.position==2 and replay.memory==[(9,9),(10,10)]
+print('PASS cleared replay restarts ring position')
