@@ -73,6 +73,7 @@ COPY gst_updated/scripts/wrapper /opt/rl-demo/gst_updated/scripts/wrapper
 COPY third_party/sarl /opt/rl-demo/third_party/sarl
 COPY waffle_pi /opt/rl-demo/waffle_pi
 COPY mission/profiles/waffle_gazebo_avoidance_500x3.json /opt/rl-demo/mission/profiles/waffle_gazebo_avoidance_500x3.json
+COPY mission/arena_maps /opt/rl-demo/mission/arena_maps
 
 ENV PYTHONPATH=/root/arena_ws/src/forks/stable-baselines3:/root/arena_ws/src/arena-rosnav:/root/arena_ws/devel/lib/python3/dist-packages:/opt/rl-demo
 ENV ROS_MASTER_URI=http://127.0.0.1:11311 ROS_HOSTNAME=127.0.0.1
