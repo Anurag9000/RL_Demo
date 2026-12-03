@@ -31,7 +31,8 @@ from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
 
 
-def environment(run_root, output, seed, device, episode_limit=120, disable_gate=False):
+def environment(run_root, output, seed, device, episode_limit=120, human_speed=1.,
+                time_step=.5, disable_gate=False):
     profile = ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"
     model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
     worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
@@ -52,10 +53,12 @@ def environment(run_root, output, seed, device, episode_limit=120, disable_gate=
     cfg.fidelity["gazebo"]["obstacle_policy"] = False
     cfg.fidelity["gazebo"]["pedestrian_waypoint_dwell_s"] = 0
     cfg.humans.radius = .3
-    cfg.env.time_step = .25
+    cfg.env.time_step = float(time_step)
     cfg.env.time_limit = episode_limit
+    cfg.humans.v_pref = float(human_speed)
     robot = RobotProxy(cfg.env.time_step, cfg.robot.v_pref)
-    scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.env.time_limit)
+    scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.humans.v_pref,
+                               cfg.env.time_limit, cfg.env.time_step)
     env = PaperGazebo(cfg, args, device, output / "workers", scenarios, robot)
     if disable_gate:
         # Simulator experiment only; never applied to robot command nodes.
@@ -103,10 +106,16 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--probe-steps", type=int, default=0)
     parser.add_argument("--episode-limit", type=int, default=120)
+    parser.add_argument("--human-speed", type=float, default=1.0,
+                        help="ORCA pedestrians' preferred speed in m/s")
+    parser.add_argument("--time-step", type=float, default=.5,
+                        help="simulator and policy integration interval in seconds")
     parser.add_argument("--disable-gate", action="store_true", help="disable simulated gate for comparison")
     args=parser.parse_args()
     if args.episode_limit < 2:
         raise ValueError("episode limit must be at least two seconds")
+    if args.human_speed <= 0 or args.time_step <= 0:
+        raise ValueError("human speed and time step must be positive")
     root=args.run_root.resolve(strict=True)
     output=args.output.resolve()
     if not output.is_relative_to(root / "experiments"):
@@ -124,14 +133,17 @@ def main():
               "imitation_episodes":3000,"imitation_epochs":50,"imitation_lr":.01,
               "rl_lr":.001,"batch_size":100,"rl_batches":100,"gamma":.9,
               "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":5000,
-              "time_step":.25,"episode_limit_s":args.episode_limit,"robot_speed_mps":.1,"yaw_limit_radps":.5,
+              "time_step":args.time_step,"episode_limit_s":args.episode_limit,
+              "human_preferred_speed_mps":args.human_speed,
+              "robot_speed_mps":.1,"yaw_limit_radps":.5,
               "episode_limit_reason":"paper 8m route requires at least 77.5s at 0.1m/s with 0.25m goal radius",
               "safety_gate":"disabled in simulator" if args.disable_gate else "enabled",
               "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
               "action":"differential drive", "scenarios":"upstream circle crossing, five humans",
               "probe_steps":args.probe_steps,"status":"starting"}
     (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
-    env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,args.disable_gate)
+    env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
+                              args.human_speed,args.time_step,args.disable_gate)
     policy=policy_for(cfg,device)
     expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
     try:

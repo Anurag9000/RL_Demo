@@ -7,7 +7,8 @@ from crowd_sim.envs.utils.robot import Robot
 
 
 class PaperScenarios:
-    def __init__(self, robot_radius=.25, robot_speed=.1, time_limit=120):
+    def __init__(self, robot_radius=.25, robot_speed=.1, human_speed=1.,
+                 time_limit=120, time_step=.25):
         config = configparser.RawConfigParser()
         path = Path(__file__).resolve().parents[1] / "third_party/sarl/crowd_nav/configs/env.config"
         if not config.read(path):
@@ -16,11 +17,14 @@ class PaperScenarios:
         # straight-line traversal time for the original 8 m route.
         config.set("robot", "radius", str(robot_radius))
         config.set("robot", "v_pref", str(robot_speed))
+        config.set("humans", "v_pref", str(human_speed))
         config.set("env", "time_limit", str(int(time_limit)))
+        config.set("env", "time_step", str(float(time_step)))
         self.env = CrowdSim()
         self.env.configure(config)
         robot = Robot(config, "robot")
-        robot.set_policy(SimpleNamespace(multiagent_training=True, kinematics="unicycle", time_step=.25))
+        robot.set_policy(SimpleNamespace(multiagent_training=True, kinematics="unicycle",
+                                         time_step=float(time_step)))
         self.env.set_robot(robot)
         self.env.time_limit = int(time_limit)
 
