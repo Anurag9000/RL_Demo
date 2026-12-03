@@ -53,6 +53,7 @@ class PaperArenaFlatland:
         self.global_time = 0.0
         self.case_size = {"val": 100, "test": 500}
         self.current = None
+        self.last_sensor_summary = {}
         self.human_radius = float(config.humans.radius)
         self.track_slots = max(5, int(config.sim.human_num))
         self.tracker = Tracker(self.track_slots)
@@ -238,8 +239,16 @@ class PaperArenaFlatland:
             raise RuntimeError("Arena has not produced a timestamped LaserScan")
         self._ensure_detector(scan)
         stamp = float(collector._scan_stamp)
+        raw = np.asarray(scan.ranges, dtype=np.float32)
+        valid = np.isfinite(raw) & (raw >= float(scan.range_min)) & (raw <= float(scan.range_max)) & (raw > 0.)
+        self.last_sensor_summary = {
+            "scan_beams": int(len(raw)),
+            "valid_returns": int(valid.sum()),
+            "nearest_return_m": float(raw[valid].min()) if valid.any() else None,
+        }
         try:
             local = self.engine.detect(scan.ranges, float(scan.range_min), float(scan.range_max))
+            self.last_sensor_summary["detector_centers"] = int(len(local))
             theta = float(pose.theta)
             c, s = math.cos(theta), math.sin(theta)
             world = local @ np.asarray([[c, -s], [s, c]], dtype=np.float32)
@@ -248,7 +257,8 @@ class PaperArenaFlatland:
             if self.tracker.overflow:
                 self.tracker = Tracker(self.track_slots)
                 self.engine.reset()
-        except ValueError:
+        except ValueError as exc:
+            self.last_sensor_summary["detector_error"] = str(exc)
             self.tracker = Tracker(self.track_slots)
             self.engine.reset()
 

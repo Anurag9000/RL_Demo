@@ -195,7 +195,9 @@ def main():
                 observed.append(state)
                 action=robot.act(state)
                 state,reward,done,info=env.step(action)
-                print("probe",i,"action",action,"reward",reward,"done",done,"detected",len(state.human_states),flush=True)
+                print("probe",i,"action",action,"reward",reward,"done",done,
+                      "tracked_people",len(state.human_states),
+                      "sensor",getattr(env,"last_sensor_summary",{}),flush=True)
                 if done: break
             policy.set_phase("val");robot.set_policy(policy);policy.set_env(env)
             action=robot.act(state)
