@@ -19,7 +19,16 @@ class ScanGeometry:
     def from_metadata(cls,count,angle_min,angle_max,increment):
         if count<32 or not all(map(math.isfinite,(angle_min,angle_max,increment))) or increment==0:
             raise ValueError("Invalid scan geometry")
-        if abs(angle_min+(count-1)*increment-angle_max)>max(1e-4,abs(increment)*.25):
+        endpoint_error=abs(angle_min+(count-1)*increment-angle_max)
+        full_turn=2*math.pi
+        # Some full-circle LaserScan publishers set angle_max to the exclusive
+        # 2*pi boundary while publishing N rays at increments of 2*pi/N.
+        # Their last actual ray is at angle_min + (N-1)*increment.
+        exclusive_full_circle=(
+            abs(abs(increment)*count-full_turn)<=max(.02,1.5*abs(increment))
+            and abs(abs(angle_max-angle_min)-full_turn)<=max(.02,1.5*abs(increment))
+        )
+        if endpoint_error>max(1e-4,abs(increment)*.25) and not exclusive_full_circle:
             raise ValueError(
                 "LaserScan angles disagree with sample count: "
                 "count=%d angle_min=%.9g angle_max=%.9g increment=%.9g" %
