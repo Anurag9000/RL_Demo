@@ -39,7 +39,7 @@ RUN python3 -m pip install --no-cache-dir pip==23.3.2 setuptools==65.5.1 wheel \
     && python3 -m pip install --no-cache-dir \
        numpy==1.23.5 scipy==1.10.1 matplotlib==3.7.5 pandas==1.5.3 \
        gym==0.21.0 filelock netifaces lxml defusedxml rospkg catkin_pkg \
-       Cython==0.29.36 \
+    && python3 -m pip install --no-cache-dir --ignore-installed Cython==0.29.36 \
     && python3 -m pip install --no-cache-dir \
        torch==2.4.1+cu121 torchvision==0.19.1+cu121 \
        --index-url https://download.pytorch.org/whl/cu121 \
