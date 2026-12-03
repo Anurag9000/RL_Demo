@@ -61,12 +61,12 @@ class PaperGazebo:
         obs, _, _, metrics = self.world.step(latent, self._crowd_velocities())
         # Upstream checks the timeout at the start of the action, then checks
         # collision and success. Gazebo supplies swept physical clearance.
-        if self.global_time >= self.time_limit - 1:
-            reward, done, info = 0., True, Timeout()
-        elif metrics["outcome"] == 2:
+        if metrics["outcome"] == 2:
             reward, done, info = -.25, True, Collision()
         elif metrics["outcome"] == 1:
             reward, done, info = 1., True, ReachGoal()
+        elif self.global_time + self.time_step >= self.time_limit:
+            reward, done, info = 0., True, Timeout()
         elif metrics["last_clearance"] < .2:
             d = metrics["last_clearance"]
             reward, done, info = (d - .2) * .5 * self.time_step, False, Danger(d)

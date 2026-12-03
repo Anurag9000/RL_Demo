@@ -102,6 +102,15 @@ class PaperArenaFlatland:
             raise RuntimeError("Pinned Arena checkout did not create its expected scenario task")
         self.obstacles = self.env.task.obstacles_manager
         self.robot_manager = self.env.task.robot_manager
+        # Arena's internal synchronizer discards the twist returned alongside
+        # the paired odometry pose. Retain it when that same message is read.
+        collector = self.env.observation_collector
+        process_robot_state = collector.process_robot_state_msg
+        def process_with_twist(message):
+            pose, twist = process_robot_state(message)
+            collector._robot_vel = twist
+            return pose, twist
+        collector.process_robot_state_msg = process_with_twist
         self._next_case = None
         self.env.task = _PaperTask(self)
 
@@ -271,7 +280,7 @@ class PaperArenaFlatland:
             self.last_sensor_summary["detector_candidate_ranges_m"] = self.engine.last_kept_range_m
             theta = float(pose.theta)
             c, s = math.cos(theta), math.sin(theta)
-            world = local @ np.asarray([[c, -s], [s, c]], dtype=np.float32)
+            world = local @ np.asarray([[c, s], [-s, c]], dtype=np.float32)
             world += np.asarray([float(pose.x), float(pose.y)], dtype=np.float32)
             self.tracker.update(world, stamp)
             if self.tracker.overflow:
@@ -312,7 +321,7 @@ class PaperArenaFlatland:
         return self._observe()
 
     def step(self, action):
-        if self.global_time >= self.time_limit - 1.0:
+        if self.global_time >= self.time_limit:
             return self.current, 0.0, True, Timeout()
         v, w = float(action.v), float(action.r) / self.time_step
         _, _, done, arena_info = self.env.step(np.asarray([v, w], dtype=np.float32))

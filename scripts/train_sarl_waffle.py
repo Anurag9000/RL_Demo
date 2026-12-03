@@ -182,7 +182,8 @@ def main():
               "policy_action_interval_s":args.time_step,
               "human_motion_model":"Arena Flatland Tween2 scripted routes" if args.backend == "arena_flatland" else "Gazebo ORCA",
               "episode_limit_reason":"paper 8m route requires at least 77.5s at 0.1m/s with 0.25m goal radius",
-              "safety_gate":"disabled in simulator" if args.disable_gate else "enabled",
+              "safety_gate":("not implemented by arena_flatland" if args.backend == "arena_flatland"
+                             else "disabled in simulator" if args.disable_gate else "enabled"),
               "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
               "action":"differential drive", "scenarios":"upstream circle crossing, five humans",
               "probe_steps":args.probe_steps,"status":"starting"}
