@@ -90,6 +90,40 @@ The detector checkpoint is expected at
 reset, scan detection, tracking, SARL inference, replay construction, and one
 optimizer step; it does not count as a training run or save a policy.
 
+On the H100 host, the pinned image built successfully and a 30-step sensor-in-loop
+probe completed through SARL inference, replay construction, and optimizer update.
+The initial two steps had no tracked people because the generated crossing actors
+were still outside the scan/detector's effective range. In the longer probe, the
+first person was detected at step 3; one to two people were tracked in later steps.
+This shows the scan-to-tracker path can produce observations; it is not a detector
+accuracy or policy-performance evaluation. Each scan contained 359 valid returns.
+The Arena model has no camera sensor and this SARL policy consumes no camera
+frames.
+
+On hosts with NVIDIA Container Toolkit CDI configured, the command above can use
+`--device nvidia.com/gpu=all`. The H100 host used for qualification does not
+provide that CDI device name. On that host, GPU inference worked by passing the
+NVIDIA device nodes and host driver library directly:
+
+```bash
+podman run --rm --network host --ipc host \
+  --device /dev/nvidia0 --device /dev/nvidiactl \
+  --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools \
+  -v /usr/lib/x86_64-linux-gnu/libcuda.so.610.43.02:/usr/local/lib/libcuda.so.1:ro \
+  -e LD_LIBRARY_PATH=/usr/local/lib \
+  -v "$RUN_ROOT:$RUN_ROOT" \
+  localhost/rl-demo-arena-noetic:20261203 \
+  python3 /opt/rl-demo/scripts/train_sarl_waffle.py \
+  --run-root "$RUN_ROOT" --output "$RUN_ROOT/experiments/arena_probe" \
+  --probe-steps 30 --device cuda:0 --human-speed 0.2 \
+  --episode-limit 50 --time-step 0.5
+```
+
+The driver library filename is host-specific; inspect the host's NVIDIA driver
+before reusing that command elsewhere. Probe mode is a smoke test, not training.
+The configured speed/timeout matrix has 28 combinations and remains
+`configured_not_launched`; no training runs were started for this integration.
+
 ## Reproducibility
 
 Clone/update the pinned source with:
@@ -100,7 +134,5 @@ git -C third_party/arena-rosnav rev-parse HEAD
 ```
 
 Arena-Rosnav is a legacy ROS 1 project; its upstream README says it is no longer
-actively maintained. Treat this as a pinned legacy backend. The container
-build and runtime probe must pass before using it for the sweep. Any claimed
-speedup requires a matched Gazebo/Flatland benchmark; none is implied by the
-integration.
+actively maintained. Treat this as a pinned legacy backend. Any claimed speedup
+requires a matched Gazebo/Flatland benchmark; none is implied by the integration.

@@ -23,11 +23,11 @@ We demonstrate that our method enables the robot to achieve good navigation perf
 <img src="/figures/open.png" width="450" />
 </p>
 
-## TurtleBot3 Waffle Pi — Gazebo-first adaptation
+## TurtleBot3 Waffle Pi — Arena Flatland LM-SARL
 
-The primary new training path is the official ROBOTIS Waffle Pi Gazebo Harmonic model, native differential-drive wheel control, real simulated LDS scans, shared DR-SPAAM/tracking, and the original frozen GST + recurrent attention PPO. See **[Gazebo setup, qualification, training and deployment guide](docs/GAZEBO_TRAINING.md)** before running. Native simulator validation and physical calibration are required; no real-world performance result is claimed. The earlier lightweight tensor backends remain opt-in experimental baselines ([WAFFLE_PI.md](docs/WAFFLE_PI.md)). The original paper setup below is retained for reproducibility.
+The default simulator for the original paper's custom LM-SARL trainer is [Arena-Rosnav `noetic-devel` with Flatland](docs/ARENA_FLATLAND_BACKEND.md). It uses Arena's preimplemented TurtleBot3 Waffle Pi (`waffle_pi`) model, Box2D planar physics, and an isolated ROS Noetic container. The existing Gazebo backend remains available with `--backend gazebo`; this switch does not change the policy architecture. The configured 28-run speed and episode-limit sweep is not launched automatically.
 
-For the original paper's custom LM-SARL runs, [Arena-Rosnav `noetic-devel` with Flatland](docs/ARENA_FLATLAND_BACKEND.md) is the default simulator backend. It uses the upstream TurtleBot3 Waffle Pi model (`waffle_pi`) in an isolated ROS Noetic container; pass `--backend gazebo` to select the existing Gazebo implementation.
+The separate [Gazebo training and deployment guide](docs/GAZEBO_TRAINING.md) covers the newer frozen GST + recurrent attention PPO workflow. The earlier lightweight tensor backends remain opt-in experimental baselines ([WAFFLE_PI.md](docs/WAFFLE_PI.md)). No real-world performance result or Flatland speedup is claimed.
 
 ## Setup
 1. In a conda environment or virtual environment with Python 3.x, install the required python package
