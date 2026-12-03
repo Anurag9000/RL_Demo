@@ -20,7 +20,11 @@ class ScanGeometry:
         if count<32 or not all(map(math.isfinite,(angle_min,angle_max,increment))) or increment==0:
             raise ValueError("Invalid scan geometry")
         if abs(angle_min+(count-1)*increment-angle_max)>max(1e-4,abs(increment)*.25):
-            raise ValueError("LaserScan angles disagree with sample count")
+            raise ValueError(
+                "LaserScan angles disagree with sample count: "
+                "count=%d angle_min=%.9g angle_max=%.9g increment=%.9g" %
+                (count, angle_min, angle_max, increment)
+            )
         original_count=count
         # Remove an inclusive duplicate 360-degree endpoint.
         if abs(abs(increment)*(count-1)-2*math.pi)<1e-4:
