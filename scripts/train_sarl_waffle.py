@@ -125,6 +125,7 @@ def evaluate(env, robot, policy, episodes):
         success += isinstance(info, ReachGoal)
         collision += isinstance(info, Collision)
     return {"episodes": episodes, "successes": success, "collisions": collision,
+            "timeouts": episodes - success - collision,
             "success_rate": success/episodes, "collision_rate": collision/episodes}
 
 
@@ -230,7 +231,10 @@ def main():
         manifest["status"]="imitation_data"
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
         for episode in range(3000):
-            explorer.run_k_episodes(1,"train",update_memory=True,imitation_learning=True,episode=episode)
+            outcome=explorer.run_k_episodes(1,"train",update_memory=True,imitation_learning=True,episode=episode)
+            with (output / "training_outcomes.jsonl").open("a") as handle:
+                handle.write(json.dumps({"stage":"imitation", "episode":episode+1,
+                                         "replay_size":len(memory), **outcome})+"\n")
             print("imitation",episode+1,"memory",len(memory),flush=True)
             if (episode+1)%50==0:
                 save(output / "imitation_progress.pt",dict(episodes=episode+1,memory=memory.memory,
@@ -259,7 +263,10 @@ def main():
                 print("validation",metrics,"streak",streak,flush=True)
                 if streak>=3: break
             robot.set_policy(policy)
-            explorer.run_k_episodes(1,"train",update_memory=True,episode=episode)
+            outcome=explorer.run_k_episodes(1,"train",update_memory=True,episode=episode)
+            with (output / "training_outcomes.jsonl").open("a") as handle:
+                handle.write(json.dumps({"stage":"reinforcement_learning", "episode":episode+1,
+                                         "replay_size":len(memory), **outcome})+"\n")
             trainer.optimize_batch(100)
             episode+=1
             if episode%50==0: explorer.update_target_model(policy.model)

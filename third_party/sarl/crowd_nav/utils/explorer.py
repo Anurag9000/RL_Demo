@@ -32,6 +32,8 @@ class Explorer(object):
         cumulative_rewards = []
         collision_cases = []
         timeout_cases = []
+        stored_episodes = 0
+        stored_transitions = 0
         for i in range(k):
             ob = self.env.reset(phase)
             done = False
@@ -67,6 +69,8 @@ class Explorer(object):
                 if isinstance(info, ReachGoal) or isinstance(info, Collision):
                     # only add positive(success) or negative(collision) experience in experience set
                     self.update_memory(states, actions, rewards, imitation_learning)
+                    stored_episodes += 1
+                    stored_transitions += len(states)
 
             cumulative_rewards.append(sum([pow(self.gamma, t * self.robot.time_step * self.robot.v_pref)
                                            * reward for t, reward in enumerate(rewards)]))
@@ -88,6 +92,10 @@ class Explorer(object):
         if print_failure:
             logging.info('Collision cases: ' + ' '.join([str(x) for x in collision_cases]))
             logging.info('Timeout cases: ' + ' '.join([str(x) for x in timeout_cases]))
+
+        return {'episodes': k, 'successes': success, 'collisions': collision,
+                'timeouts': timeout, 'stored_episodes': stored_episodes,
+                'stored_transitions': stored_transitions}
 
     def update_memory(self, states, actions, rewards, imitation_learning=False):
         if self.memory is None or self.gamma is None:

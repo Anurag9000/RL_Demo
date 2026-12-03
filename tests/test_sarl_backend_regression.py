@@ -52,3 +52,21 @@ try: trainer.optimize_epoch(1)
 except RuntimeError as exc: assert 'Non-finite SARL optimization loss' in str(exc)
 else: raise AssertionError('non-finite loss was not rejected')
 print('PASS optimizer rejects non-finite loss')
+from crowd_nav.utils.explorer import Explorer
+class EpisodePolicy:
+ last_state=None
+ def set_phase(self,phase): pass
+class EpisodeRobot:
+ time_step=.5; v_pref=.1; policy=EpisodePolicy()
+ def act(self,state): return None
+class EpisodeEnv:
+ time_limit=50.;global_time=.5
+ def __init__(self,outcome): self.outcome=outcome
+ def reset(self,phase): return None
+ def step(self,action): return None,0.,True,self.outcome()
+for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1),(Timeout,'timeouts',0)]:
+ ex=Explorer(EpisodeEnv(outcome),EpisodeRobot(),torch.device('cpu'),ReplayMemory(10),.9)
+ ex.update_memory=lambda *args: None
+ result=ex.run_k_episodes(1,'train',update_memory=True)
+ assert result[field]==1 and result['stored_episodes']==stored and result['stored_transitions']==stored
+print('PASS episode outcome and stored replay accounting')
