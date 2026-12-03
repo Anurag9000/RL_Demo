@@ -307,7 +307,8 @@ class PaperArenaFlatland:
             "temporal_edges": np.asarray([vx, vy], dtype=np.float32),
             "visible_masks": self.tracker.seen.copy(),
         }
-        self.current = joint_state(observation, self.tracker, self.human_radius)
+        self.current = joint_state(observation, self.tracker, self.human_radius,
+                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range)
         return self.current
 
     def reset(self, phase):

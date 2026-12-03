@@ -38,7 +38,8 @@ class PaperGazebo:
         case = self.scenarios.generate(phase)
         obs = self.world.reset(case)
         self.global_time = 0.
-        self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius)
+        self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius,
+                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range)
         return self.current
 
     def _crowd_velocities(self):
@@ -73,7 +74,8 @@ class PaperGazebo:
         else:
             reward, done, info = 0., False, Nothing()
         self.global_time += self.time_step
-        self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius)
+        self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius,
+                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range)
         return self.current, reward, done, info
 
     def onestep_lookahead(self, action):

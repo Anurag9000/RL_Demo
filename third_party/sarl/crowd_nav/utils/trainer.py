@@ -1,4 +1,5 @@
 import logging
+import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.autograd import Variable
@@ -38,8 +39,14 @@ class Trainer(object):
                 self.optimizer.zero_grad()
                 outputs = self.model(inputs)
                 loss = self.criterion(outputs, values)
+                if not torch.isfinite(loss):
+                    raise RuntimeError('Non-finite SARL optimization loss')
                 loss.backward()
+                if any(p.grad is not None and not torch.isfinite(p.grad).all() for p in self.model.parameters()):
+                    raise RuntimeError('Non-finite SARL optimization gradient')
                 self.optimizer.step()
+                if any(not torch.isfinite(p).all() for p in self.model.parameters()):
+                    raise RuntimeError('Non-finite SARL model parameter')
                 epoch_loss += loss.data.item()
 
             average_epoch_loss = epoch_loss / len(self.memory)
@@ -61,8 +68,14 @@ class Trainer(object):
             self.optimizer.zero_grad()
             outputs = self.model(inputs)
             loss = self.criterion(outputs, values)
+            if not torch.isfinite(loss):
+                raise RuntimeError('Non-finite SARL optimization loss')
             loss.backward()
+            if any(p.grad is not None and not torch.isfinite(p.grad).all() for p in self.model.parameters()):
+                raise RuntimeError('Non-finite SARL optimization gradient')
             self.optimizer.step()
+            if any(not torch.isfinite(p).all() for p in self.model.parameters()):
+                raise RuntimeError('Non-finite SARL model parameter')
             losses += loss.data.item()
 
         average_loss = losses / num_batches

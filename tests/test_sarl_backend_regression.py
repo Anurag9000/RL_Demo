@@ -6,19 +6,19 @@ from sarl_waffle.gazebo_env import PaperGazebo
 from crowd_sim.envs.utils.info import Collision, ReachGoal, Timeout
 
 class Tracker:
- def __init__(self): self.state=np.zeros((5,4)); self.seen=np.zeros(5,bool); self.overflow=False
+ def __init__(self): self.state=np.zeros((5,4)); self.seen=np.zeros(5,bool); self.overflow=False; self.stamp=None
  def update(self, points, stamp): self.state[0,:2]=points[0]; self.seen[0]=True
 class Engine:
  last_raw_candidates=1; last_max_confidence=.99; last_kept_candidates=1; last_kept_range_m=[1.]
  def detect(self,*a): return np.array([[1.,0.]],dtype=np.float32)
  def reset(self): pass
 for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,(-1,0))]:
- e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1));
+ e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1,sensor_range=3.5));
  e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_subgoal=N(x=0.,y=4.)))
  s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2*math.cos(theta),.2*math.sin(theta)),atol=1e-6)
 print('PASS flatland heading transform and body velocity')
 for outcome,expected in [(2,Collision),(1,ReachGoal),(0,Timeout)]:
- e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3)); e._crowd_velocities=lambda:[]; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker());
+ e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3),robot=N(sensor_range=3.5)); e._crowd_velocities=lambda:[]; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker());
  _,_,done,info=e.step(N(v=0.,r=0.)); assert done and isinstance(info,expected)
 print('PASS gazebo final-step collision, goal and timeout priority')
 from sarl_waffle.scenarios import PaperScenarios
@@ -31,3 +31,12 @@ p=PaperScenarios.__new__(PaperScenarios); p.env=FakeScenario()
 np.random.seed(765); state=np.random.get_state(); expected=np.random.random(4); np.random.set_state(state)
 p.generate('train'); assert np.array_equal(np.random.random(4),expected)
 print('PASS scenario reset preserves policy random stream')
+from waffle_pi.tracking import Tracker as KalmanTracker
+from sarl_waffle.observation import joint_state
+tracker=KalmanTracker(5,expiry=1.)
+obs={'robot_node':[0,0,.208,0,4,.1,0], 'temporal_edges':[0,0], 'visible_masks':np.zeros(5,bool)}
+tracker.update([[1.,0.]],1.); tracker.update([],1.5)
+assert len(joint_state(obs,tracker,.3,retain_predicted=True,max_range=3.5).human_states)==1
+tracker.update([],2.1)
+assert len(joint_state(obs,tracker,.3,retain_predicted=True,max_range=3.5).human_states)==0
+print('PASS SARL keeps predicted track during brief misses and expires it')
