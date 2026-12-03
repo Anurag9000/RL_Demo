@@ -70,3 +70,12 @@ for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1
  result=ex.run_k_episodes(1,'train',update_memory=True)
  assert result[field]==1 and result['stored_episodes']==stored and result['stored_transitions']==stored
 print('PASS episode outcome and stored replay accounting')
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.))
+try: e._observe()
+except RuntimeError as exc: assert 'stale' in str(exc)
+else: raise AssertionError('stale scan accepted')
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=0.)))
+try: e.reset('train')
+except RuntimeError as exc: assert 'subgoal' in str(exc)
+else: raise AssertionError('incorrect goal accepted')
+print('PASS stale scan and incorrect goal are rejected')

@@ -264,6 +264,8 @@ class PaperArenaFlatland:
             raise RuntimeError("Arena has not produced a timestamped LaserScan")
         self._ensure_detector(scan)
         stamp = float(collector._scan_stamp)
+        if self.tracker.stamp is not None and stamp <= self.tracker.stamp:
+            raise RuntimeError("Arena returned a stale or non-increasing synchronized scan")
         raw = np.asarray(scan.ranges, dtype=np.float32)
         valid = np.isfinite(raw) & (raw >= float(scan.range_min)) & (raw <= float(scan.range_max)) & (raw > 0.)
         self.last_sensor_summary = {
@@ -284,12 +286,10 @@ class PaperArenaFlatland:
             world += np.asarray([float(pose.x), float(pose.y)], dtype=np.float32)
             self.tracker.update(world, stamp)
             if self.tracker.overflow:
-                self.tracker = Tracker(self.track_slots)
-                self.engine.reset()
+                raise RuntimeError("Arena tracker capacity exceeded by detections")
         except ValueError as exc:
             self.last_sensor_summary["detector_error"] = str(exc)
-            self.tracker = Tracker(self.track_slots)
-            self.engine.reset()
+            raise RuntimeError("Arena scan or tracker observation is invalid") from exc
 
         # ROS odometry twists are body-frame measurements; SARL's FullState
         # uses world-frame velocities.
@@ -319,6 +319,12 @@ class PaperArenaFlatland:
         self.tracker = Tracker(self.track_slots)
         self.global_time = 0.0
         self.env.reset()
+        goal = self.env.observation_collector._subgoal
+        expected = case["robot_goal"]
+        if not (math.isfinite(float(goal.x)) and math.isfinite(float(goal.y))
+                and math.hypot(float(goal.x) - float(expected[0]),
+                               float(goal.y) - float(expected[1])) <= 1e-3):
+            raise RuntimeError("Arena subgoal does not match the requested episode goal")
         return self._observe()
 
     def step(self, action):
