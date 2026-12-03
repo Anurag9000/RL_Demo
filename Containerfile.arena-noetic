@@ -6,8 +6,8 @@ ENV ARENA_ROSNAV_COMMIT=3b7a80c4bad4511406afb52443b856c510f6bc53
 ENV DR_SPAAM_COMMIT=d12e90225d52ba6c85d20061f1e7286d6a64aade
 ENV PYTHON_RVO2_COMMIT=c2c46ba8d59556aa10faf03479293236efea154d
 
-RUN sed -i 's/^# deb/deb/' /etc/apt/sources.list \
-    && sed -i '/^deb .* focal main$/s/$/ universe/' /etc/apt/sources.list \
+RUN apt-get update && apt-get install -y --no-install-recommends software-properties-common \
+    && add-apt-repository -y universe \
     && apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake git python3-dev python3-pip python3-wstool \
     python3-rosinstall python3-rosinstall-generator python3-rosdep \
@@ -30,6 +30,7 @@ RUN source /opt/ros/noetic/setup.bash \
     && rosws update \
     && cd /root/arena_ws \
     && rosdep install --from-paths src --ignore-src -r -y \
+       --skip-keys="tf2_eigen gazebo_ros stage_ros rviz gazebo_msgs" \
     && catkin_make -DCMAKE_BUILD_TYPE=Release -DPYTHON_EXECUTABLE=/usr/bin/python3 -DCMAKE_CXX_STANDARD=14
 
 RUN python3 -m pip install --no-cache-dir pip==23.3.2 setuptools==65.5.1 wheel \
