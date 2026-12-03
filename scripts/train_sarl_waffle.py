@@ -65,7 +65,8 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
         # Keep the SARL preference at 0.1 m/s while allowing the physical
         # Waffle Pi model's full 0.26 m/s limit and exact 0.208 m footprint.
         argv.extend(["--waffle-arena-flatland", "--waffle-speed", ".26",
-                     "--waffle-angular-speed", "1.82", "--waffle-radius", ".208"])
+                     "--waffle-angular-speed", "1.82", "--waffle-radius", ".208",
+                     "--waffle-sensor-range", "3.5"])
     else:
         raise ValueError("unsupported simulator backend: " + str(backend))
     args = get_args(argv)
@@ -84,6 +85,10 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
     if backend == "arena_flatland":
         cfg.robot.v_pref = .1
         cfg.robot.radius = .208
+        cfg.robot.sensor_range = 3.5
+        # Arena's Waffle Pi publishes a 3.5 m scan; the older Gazebo profile
+        # limited DR-SPAAM to 3.0 m, which can discard valid Arena detections.
+        cfg.fidelity["detector"]["max_range"] = 3.5
     robot = RobotProxy(cfg.env.time_step, cfg.robot.v_pref)
     scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.humans.v_pref,
                                cfg.env.time_limit, cfg.env.time_step)
