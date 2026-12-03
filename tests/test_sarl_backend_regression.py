@@ -27,7 +27,7 @@ print('PASS gazebo final-step collision, goal and timeout priority')
 from sarl_waffle.scenarios import PaperScenarios
 class FakeScenario:
  def __init__(self):
-  self.case_counter={'train':0}; self.robot=N(px=0,py=0,theta=0,gx=0,gy=1); self.humans=[]
+  self.case_counter={'train':0}; self.case_size={'train':100}; self.robot=N(px=0,py=0,theta=0,gx=0,gy=1); self.humans=[]
  def reset(self,phase,test_case=None):
   np.random.seed(17); np.random.random(20); self.case_counter[phase]+=1
 p=PaperScenarios.__new__(PaperScenarios); p.env=FakeScenario()
@@ -93,3 +93,8 @@ retain_synchronized_twist(collector)
 assert collector.process_robot_state_msg(object())==(paired_pose,paired_twist)
 assert collector._robot_vel is paired_twist
 print('PASS paired odometry twist reaches the collector')
+a=PaperScenarios(seed=1); b=PaperScenarios(seed=2)
+assert a.env.case_counter['train'] != b.env.case_counter['train']
+assert a.env.case_counter['val'] == b.env.case_counter['val'] == 0
+first=a.generate('train'); assert first['id']=='paper-train-100000'
+print('PASS distinct training seed case starts and shared validation cases')

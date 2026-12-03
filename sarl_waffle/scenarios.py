@@ -9,7 +9,7 @@ from crowd_sim.envs.utils.robot import Robot
 
 class PaperScenarios:
     def __init__(self, robot_radius=.25, robot_speed=.1, human_speed=1.,
-                 time_limit=120, time_step=.25):
+                 time_limit=120, time_step=.25, seed=0):
         config = configparser.RawConfigParser()
         path = Path(__file__).resolve().parents[1] / "third_party/sarl/crowd_nav/configs/env.config"
         if not config.read(path):
@@ -23,6 +23,10 @@ class PaperScenarios:
         config.set("env", "time_step", str(float(time_step)))
         self.env = CrowdSim()
         self.env.configure(config)
+        # Keep held-out cases shared for comparisons while assigning each
+        # training seed a reproducible, distinct starting point in the paper
+        # training-case sequence.
+        self.env.case_counter['train'] = (int(seed) * 100000) % self.env.case_size['train']
         robot = Robot(config, "robot")
         robot.set_policy(SimpleNamespace(multiagent_training=True, kinematics="unicycle",
                                          time_step=float(time_step)))
@@ -40,7 +44,8 @@ class PaperScenarios:
         finally:
             np.random.set_state(random_state)
         robot = self.env.robot
-        return dict(id="paper-" + phase + "-" + str(self.env.case_counter[phase] - 1),
+        case_id = (self.env.case_counter[phase] - 1) % self.env.case_size[phase]
+        return dict(id="paper-" + phase + "-" + str(case_id),
                     split="validation" if phase == "val" else phase,
                     robot_start=[float(robot.px),float(robot.py),float(robot.theta)],
                     robot_goal=[float(robot.gx),float(robot.gy)], rectangles_m=[],

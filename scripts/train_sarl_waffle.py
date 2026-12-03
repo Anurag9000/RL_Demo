@@ -91,7 +91,7 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
         cfg.fidelity["detector"]["max_range"] = 3.5
     robot = RobotProxy(cfg.env.time_step, cfg.robot.v_pref)
     scenarios = PaperScenarios(cfg.robot.radius, cfg.robot.v_pref, cfg.humans.v_pref,
-                               cfg.env.time_limit, cfg.env.time_step)
+                               cfg.env.time_limit, cfg.env.time_step, seed=seed)
     if backend == "gazebo":
         env = PaperGazebo(cfg, args, device, output / "workers", scenarios, robot)
     else:
