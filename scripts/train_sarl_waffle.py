@@ -49,7 +49,7 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
                 time_step=.5, disable_gate=False, backend="arena_flatland"):
     profile = ROOT / "mission/profiles/waffle_gazebo_avoidance_500x3.json"
     detector = run_root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth"
-    argv = ["--waffle-pi", "--waffle-native-action", "--waffle-gazebo",
+    argv = ["--waffle-pi", "--waffle-native-action",
             "--waffle-humans", "5", "--waffle-arena", "5", "--waffle-timeout", "120",
             "--waffle-speed", ".1", "--num-processes", "1", "--seed", str(seed),
             "--waffle-fidelity-profile", str(profile), "--waffle-detector-weights", str(detector),
@@ -59,7 +59,8 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
 
         model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
         worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
-        argv.extend(["--waffle-gazebo-model", str(model), "--waffle-gazebo-worker", str(worker)])
+        argv.extend(["--waffle-gazebo", "--waffle-gazebo-model", str(model),
+                     "--waffle-gazebo-worker", str(worker)])
     elif backend == "arena_flatland":
         # Keep the SARL preference at 0.1 m/s while allowing the physical
         # Waffle Pi model's full 0.26 m/s limit and exact 0.208 m footprint.
