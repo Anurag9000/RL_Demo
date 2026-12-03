@@ -5,10 +5,11 @@ import torch
 
 def add_boolean_option(parser, name, default=True, help_text=''):
     """Add a BooleanOptionalAction-compatible flag on Python 3.8 and newer."""
+    dest = name.replace('-', '_')
     group = parser.add_mutually_exclusive_group()
-    group.add_argument('--' + name, dest=name, action='store_true', help=help_text)
-    group.add_argument('--no-' + name, dest=name, action='store_false', help=help_text)
-    parser.set_defaults(**{name: default})
+    group.add_argument('--' + name, dest=dest, action='store_true', help=help_text)
+    group.add_argument('--no-' + name, dest=dest, action='store_false', help=help_text)
+    parser.set_defaults(**{dest: default})
 
 
 def get_args(argv=None):
@@ -252,8 +253,8 @@ def get_args(argv=None):
     parser.add_argument('--benchmark-warmup', type=int, default=2)
     parser.add_argument('--cuda-graph-actor', action='store_true')
     parser.add_argument('--cuda-graph-gst', action='store_true')
-    parser.add_argument('--gst-adjacent-mask', action=argparse.BooleanOptionalAction, default=None,
-                        help='Use training-consistent adjacent visibility masks for GST displacements')
+    add_boolean_option(parser, 'gst-adjacent-mask', default=None,
+                       help_text='Use training-consistent adjacent visibility masks for GST displacements')
     parser.add_argument('--cuda-graph-ppo', action='store_true')
     parser.add_argument('--waffle-native-action', action='store_true',
                         help='Train latent forward speed and yaw rate instead of Cartesian velocity')
