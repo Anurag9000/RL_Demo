@@ -40,3 +40,12 @@ assert len(joint_state(obs,tracker,.3,retain_predicted=True,max_range=3.5).human
 tracker.update([],2.1)
 assert len(joint_state(obs,tracker,.3,retain_predicted=True,max_range=3.5).human_states)==0
 print('PASS SARL keeps predicted track during brief misses and expires it')
+import torch
+from crowd_nav.utils.memory import ReplayMemory
+from crowd_nav.utils.trainer import Trainer
+memory=ReplayMemory(2); memory.push((torch.tensor([float('nan')]),torch.tensor([0.])))
+model=torch.nn.Linear(1,1); trainer=Trainer(model,memory,torch.device('cpu'),1); trainer.optimizer=torch.optim.Adam(model.parameters())
+try: trainer.optimize_epoch(1)
+except RuntimeError as exc: assert 'Non-finite SARL optimization loss' in str(exc)
+else: raise AssertionError('non-finite loss was not rejected')
+print('PASS optimizer rejects non-finite loss')
