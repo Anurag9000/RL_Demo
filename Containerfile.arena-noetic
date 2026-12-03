@@ -1,4 +1,4 @@
-FROM ros:noetic-ros-base-focal
+FROM docker.io/library/ros:noetic-ros-base-focal
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
