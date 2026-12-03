@@ -1,6 +1,9 @@
 import math
+import sys
+from pathlib import Path
 from types import SimpleNamespace as N
 import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'third_party/sarl'))
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.gazebo_env import PaperGazebo
 from crowd_sim.envs.utils.info import Collision, ReachGoal, Timeout
