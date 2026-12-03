@@ -29,6 +29,7 @@ from sarl_waffle.expert import WaffleORCA
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
+from sarl_waffle.checkpoint import capture as capture_checkpoint, restore as restore_checkpoint, SCHEMA
 
 
 class RobotProxy:
@@ -150,6 +151,7 @@ def main():
     parser.add_argument("--backend", choices=("arena_flatland", "gazebo"), default="arena_flatland",
                         help="training simulator (Arena Flatland is the default; Gazebo remains available)")
     parser.add_argument("--disable-gate", action="store_true", help="disable simulated gate for comparison")
+    parser.add_argument("--resume", action="store_true", help="resume this output directory from its recovery checkpoint")
     args=parser.parse_args()
     if args.episode_limit < 2:
         raise ValueError("episode limit must be at least two seconds")
@@ -160,7 +162,11 @@ def main():
     experiment_root = root / "experiments"
     if output != experiment_root and experiment_root not in output.parents:
         raise ValueError("output must be inside the mission experiments directory")
-    output.mkdir(parents=True,exist_ok=False)
+    if args.resume:
+        if args.probe_steps or not (output / "recovery.pt").is_file():
+            raise ValueError("resume requires an existing recovery.pt and cannot use probe mode")
+    else:
+        output.mkdir(parents=True,exist_ok=False)
     torch.set_num_threads(1)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -188,7 +194,16 @@ def main():
               "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
               "action":"differential drive", "scenarios":"upstream circle crossing, five humans",
               "probe_steps":args.probe_steps,"status":"starting"}
-    (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+    config_identity = {"seed": args.seed, "backend": args.backend, "episode_limit": args.episode_limit,
+                       "human_speed": args.human_speed, "time_step": args.time_step,
+                       "disable_gate": args.disable_gate}
+    resume_state = None
+    if args.resume:
+        resume_state = torch.load(output / "recovery.pt", map_location="cpu", weights_only=False)
+        if resume_state.get('schema') != SCHEMA or resume_state.get('config') != config_identity:
+            raise ValueError("recovery checkpoint configuration does not match requested run")
+    else:
+        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
                               args.human_speed,args.time_step,args.disable_gate,args.backend)
     policy=policy_for(cfg,device)
@@ -227,31 +242,46 @@ def main():
         trainer=Trainer(policy.get_model(),memory,device,100)
         explorer=Explorer(env,robot,device,memory,policy.gamma,target_policy=policy)
         trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.01)
+        backend_world = env.world if args.backend == 'gazebo' else None
+        stage, start_episode, streak = 'imitation_data', 0, 0
+        if resume_state is not None:
+            if resume_state['stage'] == 'reinforcement_learning':
+                trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
+                explorer.update_target_model(policy.model)
+            stage, start_episode, streak = restore_checkpoint(
+                resume_state, policy.model, trainer.optimizer, explorer.target_model,
+                memory, env.scenarios, backend_world)
+        def save_recovery(stage, episode, streak):
+            state = capture_checkpoint(stage, episode, streak, policy.model, trainer.optimizer,
+                                       explorer.target_model, memory, env.scenarios, backend_world)
+            state['config'] = config_identity
+            save(output / 'recovery.pt', state)
         robot.set_policy(expert)
-        manifest["status"]="imitation_data"
+        manifest["status"]=stage
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
-        for episode in range(3000):
+        for episode in range(start_episode if stage == 'imitation_data' else 3000, 3000):
             outcome=explorer.run_k_episodes(1,"train",update_memory=True,imitation_learning=True,episode=episode)
             with (output / "training_outcomes.jsonl").open("a") as handle:
                 handle.write(json.dumps({"stage":"imitation", "episode":episode+1,
                                          "replay_size":len(memory), **outcome})+"\n")
             print("imitation",episode+1,"memory",len(memory),flush=True)
             if (episode+1)%50==0:
-                save(output / "imitation_progress.pt",dict(episodes=episode+1,memory=memory.memory,
-                     memory_position=memory.position,torch_rng=torch.get_rng_state(),numpy_rng=np.random.get_state()))
+                save_recovery('imitation_data', episode+1, 0)
         if not len(memory): raise RuntimeError("ORCA supplied no usable demonstration episodes")
-        manifest["status"]="imitation_optimizing"
-        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
-        trainer.optimize_epoch(50)
-        save(output / "il_model.pt",policy.model.state_dict())
-        explorer.update_target_model(policy.model)
+        if stage == 'imitation_data':
+            manifest["status"]="imitation_optimizing"
+            (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+            trainer.optimize_epoch(50)
+            save(output / "il_model.pt",policy.model.state_dict())
+            explorer.update_target_model(policy.model)
+            trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
+            start_episode, streak = 0, 0
+            save_recovery('reinforcement_learning', 0, 0)
         policy.set_env(env)
         robot.set_policy(policy)
-        trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
         manifest["status"]="reinforcement_learning"
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
-        streak=0
-        episode=0
+        episode=start_episode
         while True:
             policy.set_epsilon(.5-(.4*min(episode,5000)/5000))
             if episode % 1000 == 0:
@@ -271,9 +301,7 @@ def main():
             episode+=1
             if episode%50==0: explorer.update_target_model(policy.model)
             if episode%1000==0:
-                save(output / "rl_checkpoint.pt",dict(episode=episode,model=policy.model.state_dict(),
-                    optimizer=trainer.optimizer.state_dict(),memory=memory.memory,memory_position=memory.position,
-                    torch_rng=torch.get_rng_state(),numpy_rng=np.random.get_state()))
+                save_recovery('reinforcement_learning', episode, streak)
         save(output / "converged_model.pt",policy.model.state_dict())
         manifest["status"]="validation_target_reached"
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")

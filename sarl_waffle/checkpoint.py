@@ -49,7 +49,9 @@ def restore(state, model, optimizer, target_model, memory, scenarios, backend_wo
     optimizer.load_state_dict(state['optimizer'])
     if target_model is not None and state['target_model'] is not None:
         target_model.load_state_dict(state['target_model'], strict=True)
-    memory.memory = state['memory']
+    device = next(model.parameters()).device
+    memory.memory = [tuple(value.to(device) if torch.is_tensor(value) else value
+                           for value in item) for item in state['memory']]
     memory.position = state['memory_position']
     scenarios.env.case_counter = copy.deepcopy(state['case_counter'])
     np.random.set_state(state['numpy_rng'])

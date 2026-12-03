@@ -136,3 +136,20 @@ assert restore(saved,m,o,target,replay,sc,world)==('reinforcement_learning',50,2
 actual=(np.random.random(),random.random(),torch.rand(1).item(),world.rng.random())
 assert np.allclose(expected,actual) and sc.env.case_counter['train']==12 and len(replay)==1 and replay.position==1
 print('PASS episode checkpoint restores replay, counters and random streams')
+# A serialized recovery boundary must continue with the same next update.
+import tempfile
+from pathlib import Path
+model=torch.nn.Linear(1,1); optimizer=torch.optim.Adam(model.parameters(),lr=.01)
+target=torch.nn.Linear(1,1); memory=ReplayMemory(4); memory.push((torch.tensor([1.]),torch.tensor([2.])))
+sc=N(env=N(case_counter={'train':12,'val':3,'test':0}))
+def step(model, optimizer):
+ optimizer.zero_grad(); loss=(model(torch.tensor([[1.]]))-2).square().mean(); loss.backward(); optimizer.step()
+step(model,optimizer)
+snapshot=capture('reinforcement_learning',50,2,model,optimizer,target,memory,sc)
+with tempfile.TemporaryDirectory() as tmp:
+ path=Path(tmp)/'state.pt'; torch.save(snapshot,path); loaded=torch.load(path,map_location='cpu',weights_only=False)
+ step(model,optimizer); expected=[p.detach().clone() for p in model.parameters()]
+ restored=torch.nn.Linear(1,1); optim2=torch.optim.Adam(restored.parameters(),lr=.01); target2=torch.nn.Linear(1,1); mem2=ReplayMemory(4); sc2=N(env=N(case_counter={'train':0,'val':0,'test':0}))
+ assert restore(loaded,restored,optim2,target2,mem2,sc2)==('reinforcement_learning',50,2)
+ step(restored,optim2); assert all(torch.equal(a,b) for a,b in zip(expected,restored.parameters()))
+print('PASS serialized recovery reproduces next optimizer update')
