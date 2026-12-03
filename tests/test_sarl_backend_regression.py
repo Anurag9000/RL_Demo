@@ -86,3 +86,10 @@ timer=threading.Timer(.05,lambda:setattr(e.env.observation_collector,'_subgoal',
 try: assert e.reset('train')=='ready'
 finally: timer.join()
 print('PASS delayed episode goal is accepted')
+from sarl_waffle.arena_flatland_env import retain_synchronized_twist
+paired_twist=N(linear=N(x=.17,y=-.03)); paired_pose=N(x=1.,y=2.,theta=.5)
+collector=N(_robot_vel=None,process_robot_state_msg=lambda msg:(paired_pose,paired_twist))
+retain_synchronized_twist(collector)
+assert collector.process_robot_state_msg(object())==(paired_pose,paired_twist)
+assert collector._robot_vel is paired_twist
+print('PASS paired odometry twist reaches the collector')

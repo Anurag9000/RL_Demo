@@ -24,6 +24,18 @@ from waffle_pi.scan_geometry import ScanGeometry
 from waffle_pi.tracking import Tracker
 
 
+def retain_synchronized_twist(collector):
+    """Keep the twist from the odometry message paired with the scan."""
+    process = collector.process_robot_state_msg
+
+    def process_with_twist(message):
+        pose, twist = process(message)
+        collector._robot_vel = twist
+        return pose, twist
+
+    collector.process_robot_state_msg = process_with_twist
+
+
 class PaperArenaFlatland:
     """PaperGazebo-compatible runner backed by the pinned Arena Flatland env."""
 
@@ -104,13 +116,7 @@ class PaperArenaFlatland:
         self.robot_manager = self.env.task.robot_manager
         # Arena's internal synchronizer discards the twist returned alongside
         # the paired odometry pose. Retain it when that same message is read.
-        collector = self.env.observation_collector
-        process_robot_state = collector.process_robot_state_msg
-        def process_with_twist(message):
-            pose, twist = process_robot_state(message)
-            collector._robot_vel = twist
-            return pose, twist
-        collector.process_robot_state_msg = process_with_twist
+        retain_synchronized_twist(self.env.observation_collector)
         self._next_case = None
         self.env.task = _PaperTask(self)
 
