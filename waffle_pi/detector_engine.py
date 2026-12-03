@@ -25,6 +25,7 @@ class DetectorEngine:
         self.last_raw_candidates=0
         self.last_max_confidence=None
         self.last_kept_candidates=0
+        self.last_kept_range_m=None
         with _init_lock,self.context():
             benchmark=torch.backends.cudnn.benchmark
             # Author checkpoints are serialized from CUDA; map storage to CPU
@@ -65,4 +66,6 @@ class DetectorEngine:
         self.last_max_confidence=float(conf.max()) if len(conf) else None
         self.last_kept_candidates=int(keep.sum())
         xy=self.geometry.detections_to_ros(xy[keep])
-        return xy[np.linalg.norm(xy,axis=-1)<=self.max_range]
+        ranges=np.linalg.norm(xy,axis=-1)
+        self.last_kept_range_m=[float(x) for x in ranges[:5]]
+        return xy[ranges<=self.max_range]

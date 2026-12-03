@@ -251,6 +251,8 @@ class PaperArenaFlatland:
             self.last_sensor_summary["detector_centers"] = int(len(local))
             self.last_sensor_summary["detector_candidates"] = self.engine.last_raw_candidates
             self.last_sensor_summary["detector_max_confidence"] = self.engine.last_max_confidence
+            self.last_sensor_summary["detector_kept"] = self.engine.last_kept_candidates
+            self.last_sensor_summary["detector_candidate_ranges_m"] = self.engine.last_kept_range_m
             theta = float(pose.theta)
             c, s = math.cos(theta), math.sin(theta)
             world = local @ np.asarray([[c, -s], [s, c]], dtype=np.float32)
