@@ -63,6 +63,7 @@ COPY third_party/sarl /opt/rl-demo/third_party/sarl
 COPY waffle_pi /opt/rl-demo/waffle_pi
 COPY mission/profiles/waffle_gazebo_avoidance_500x3.json /opt/rl-demo/mission/profiles/waffle_gazebo_avoidance_500x3.json
 
-ENV PYTHONPATH=/root/arena_ws/src/arena-rosnav:/root/arena_ws/devel/lib/python3/dist-packages:/opt/rl-demo
+ENV PYTHONPATH=/root/arena_ws/src/forks/stable-baselines3:/root/arena_ws/src/arena-rosnav:/root/arena_ws/devel/lib/python3/dist-packages:/opt/rl-demo
 ENV ROS_MASTER_URI=http://127.0.0.1:11311 ROS_HOSTNAME=127.0.0.1
+RUN python3 -c "from stable_baselines3.common.env_checker import check_env; print('arena dependencies import successfully')"
 ENTRYPOINT ["/bin/bash", "-lc", "source /opt/ros/noetic/setup.bash && source /root/arena_ws/devel/setup.bash && exec \"$@\"", "--"]
