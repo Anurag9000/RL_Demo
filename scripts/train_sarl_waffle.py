@@ -26,10 +26,23 @@ from crowd_nav.utils.memory import ReplayMemory
 from crowd_nav.utils.trainer import Trainer
 from crowd_sim.envs.utils.info import ReachGoal, Collision
 from sarl_waffle.expert import WaffleORCA
-from sarl_waffle.gazebo_env import PaperGazebo, RobotProxy
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
+
+
+class RobotProxy:
+    """Present the measured state to the upstream SARL Explorer."""
+    def __init__(self, time_step, v_pref):
+        self.time_step = time_step
+        self.v_pref = v_pref
+        self.policy = None
+
+    def set_policy(self, policy):
+        self.policy = policy
+
+    def act(self, state):
+        return self.policy.predict(state)
 
 
 def environment(run_root, output, seed, device, episode_limit=120, human_speed=1.,
@@ -42,6 +55,8 @@ def environment(run_root, output, seed, device, episode_limit=120, human_speed=1
             "--waffle-fidelity-profile", str(profile), "--waffle-detector-weights", str(detector),
             "--waffle-gazebo-detector-device", str(device), "--waffle-gazebo-logs", str(output / "workers")]
     if backend == "gazebo":
+        from sarl_waffle.gazebo_env import PaperGazebo
+
         model = run_root / "upstream/turtlebot3_simulations/turtlebot3_gazebo/models/turtlebot3_waffle_pi/model.sdf"
         worker = run_root / "build/waffle_gazebo_worker_avoidance_v1"
         argv.extend(["--waffle-gazebo-model", str(model), "--waffle-gazebo-worker", str(worker)])
