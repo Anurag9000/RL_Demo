@@ -166,24 +166,20 @@ class PaperArenaFlatland:
         start = [float(person["start"][0]), float(person["start"][1]), 0.0]
         goal = person["waypoints"][0]
         waypoint = [float(goal[0]) - start[0], float(goal[1]) - start[1], 0.0]
-        # Two 0.13 m legs separated by 0.30 m give LiDAR a pedestrian-like
-        # two-return shape, instead of a single opaque disk.
+        # Two 0.13 m leg footprints separated by 0.30 m give LiDAR a
+        # pedestrian-like two-return shape. Keep both on Tween2's moving body.
         document = {
             "bodies": [
                 {"name": "base", "pose": [0, 0, 0], "type": "dynamic",
                  "color": [0.5, 0.3, 0.2, 1.0],
-                 "footprints": [{"type": "circle", "radius": 0.01, "center": [0, 0],
-                                 "density": 1, "layers": ["all"], "collision": False}]},
-                {"name": "left_leg", "pose": [0, 0.15, 0], "type": "dynamic",
-                 "color": [0.5, 0.3, 0.2, 1.0],
-                 "footprints": [{"type": "circle", "radius": 0.13,
-                                 "center": [0, 0], "density": 1, "friction": 0.1,
-                                 "restitution": 0, "layers": ["all"], "collision": True}]},
-                {"name": "right_leg", "pose": [0, -0.15, 0], "type": "dynamic",
-                 "color": [0.5, 0.3, 0.2, 1.0],
-                 "footprints": [{"type": "circle", "radius": 0.13,
-                                 "center": [0, 0], "density": 1, "friction": 0.1,
-                                 "restitution": 0, "layers": ["all"], "collision": True}]},
+                 "footprints": [
+                     {"type": "circle", "radius": 0.13, "center": [0, 0.15],
+                      "density": 1, "friction": 0.1, "restitution": 0,
+                      "layers": ["all"], "collision": True},
+                     {"type": "circle", "radius": 0.13, "center": [0, -0.15],
+                      "density": 1, "friction": 0.1, "restitution": 0,
+                      "layers": ["all"], "collision": True},
+                 ]},
             ],
             "plugins": [{
                 "type": "Tween2", "name": "Tween2 Plugin",
