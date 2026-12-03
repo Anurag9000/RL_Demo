@@ -195,6 +195,8 @@ class PaperArenaFlatland:
         return path, start
 
     def _reset_episode(self):
+        from std_msgs.msg import Empty
+
         case = self._next_case
         if case is None:
             raise RuntimeError("Arena reset has no generated episode case")
@@ -203,12 +205,30 @@ class PaperArenaFlatland:
             self.Pose2D(*[float(v) for v in case["robot_start"]]),
             self.Pose2D(float(case["robot_goal"][0]), float(case["robot_goal"][1]), 0.0),
         )
+        move_publishers = []
         for index, person in enumerate(case["humans"]):
             model, start = self._human_model(index, person)
             before = len(self.obstacles.obstacle_name_list)
+            topic = "/obstacle_ped_%02d_00/move_to_start_pos" % index
+            publisher = self.rospy.Publisher(topic, Empty, queue_size=1)
             self.obstacles.register_obstacles(1, str(model), start)
             if len(self.obstacles.obstacle_name_list) != before + 1:
                 raise RuntimeError("Arena failed to spawn pedestrian model %d" % index)
+            move_publishers.append(publisher)
+
+        # Tween2 starts moving only after its start-position topic receives an
+        # Empty message. Step through one LiDAR update after all actors start.
+        for publisher in move_publishers:
+            deadline = time.monotonic() + 5.0
+            while publisher.get_num_connections() == 0 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if publisher.get_num_connections() == 0:
+                raise RuntimeError("Arena Tween2 pedestrian did not subscribe to its start topic")
+            publisher.publish(Empty())
+        for _ in range(10):
+            self.env._sim_step_client()
+        with (self.output / "episode_scenarios.jsonl").open("a") as handle:
+            handle.write(json.dumps(case) + "\n")
         return {"scenario_id": case["id"]}
 
     def _ensure_detector(self, scan):
