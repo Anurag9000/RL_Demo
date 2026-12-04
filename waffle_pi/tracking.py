@@ -37,6 +37,7 @@ class Tracker:
         self.seen[:]=False
         reused=np.zeros(self.n,bool)
         remaining=set(range(len(points)))
+        matched=np.zeros(self.n,bool)
         if len(ids) and len(points):
             diff=points[None]-self.state[ids,None,:2]
             S=self.cov[ids,:2,:2]+R
@@ -53,9 +54,18 @@ class Tracker:
                 A=np.eye(4)
                 A[:,:2]-=K
                 self.cov[i]=A@self.cov[i]@A.T+K@R@K.T
-                self.last[i],self.seen[i]=stamp,True
+                self.last[i],self.seen[i],matched[i]=stamp,True,True
                 remaining.remove(j)
-        for i,j in zip(np.flatnonzero(~active),sorted(remaining)):
+        available=list(np.flatnonzero(~active))
+        # If a fresh measurement set cannot associate with old tracks and all
+        # fixed slots are occupied, recycle the oldest unmatched identities.
+        # This bounds the track count without crashing on a sudden detector
+        # displacement/reacquisition. Matched tracks are never evicted.
+        unmatched_active=[int(i) for i in ids if not matched[i]]
+        unmatched_active.sort(key=lambda i:(self.last[i],i))
+        available.extend(unmatched_active)
+        assignments=list(zip(available,sorted(remaining)))
+        for i,j in assignments:
             self.state[i]=(*points[j],0.,0.)
             self.cov[i]=np.diag([self.measurement_std**2]*2+[1.]*2)
             self.last[i],self.seen[i],reused[i]=stamp,True,True

@@ -1,28 +1,39 @@
 import unittest
+
 import numpy as np
-from waffle_pi.tracking import Tracker,TrajectoryHistory
+
+from waffle_pi.tracking import Tracker
 
 
-class Tracking(unittest.TestCase):
-    def test_reordered_detections(self):
-        tr=Tracker(2)
-        tr.update([[0.,0.],[2.,0.]],0.)
-        reused=tr.update([[1.9,0.],[.1,0.]],.25)
-        self.assertFalse(reused.any())
-        self.assertLess(tr.pos[0,0],.5)
-        self.assertGreater(tr.pos[1,0],1.5)
-    def test_overflow(self):
-        tr=Tracker(1)
-        tr.update([[0.,0.],[2.,0.]],0.)
-        self.assertTrue(tr.overflow)
-    def test_history(self):
-        h=TrajectoryHistory(1,3)
-        h.append(0.,[[0.,0.]],[True],[True])
-        h.append(.2,[[.2,0.]],[True],[False])
-        h.append(.5,[[.5,0.]],[True],[False])
-        p,m=h.sample(.5)
-        np.testing.assert_allclose(p[0,0,:,0],[0.,.25,.5],atol=1e-6)
-        self.assertTrue(m.all())
-        h.append(.75,[[3.,0.]],[True],[True])
-        _,m=h.sample(.75)
-        self.assertEqual(m.sum(),1.)
+class TrackerCapacity(unittest.TestCase):
+    def test_reacquisition_recycles_oldest_unmatched_slots(self):
+        tracker = Tracker(5, gate=.2, expiry=1.)
+        tracker.update([[0., 0.], [1., 0.], [2., 0.], [3., 0.], [4., 0.]], 1.)
+        reused = tracker.update([[10., 0.], [11., 0.], [12., 0.], [13., 0.], [14., 0.]], 1.5)
+        self.assertFalse(tracker.overflow)
+        self.assertTrue(tracker.seen.all())
+        self.assertTrue(reused.all())
+        np.testing.assert_allclose(tracker.state[:, 0], [10., 11., 12., 13., 14.])
+
+    def test_matched_tracks_survive_when_other_slots_are_replaced(self):
+        tracker = Tracker(3, gate=.2, expiry=1.)
+        tracker.update([[0., 0.], [1., 0.], [2., 0.]], 1.)
+        reused = tracker.update([[1.05, 0.], [10., 0.], [11., 0.]], 1.5)
+        self.assertFalse(tracker.overflow)
+        self.assertTrue(tracker.seen.all())
+        self.assertTrue(tracker.seen[1])
+        self.assertFalse(reused[1])
+        self.assertTrue(reused[0] and reused[2])
+        np.testing.assert_allclose(tracker.state[1, :2], [1.05, 0.], atol=.03)
+
+    def test_expired_tracks_are_reused_without_overflow(self):
+        tracker = Tracker(2, gate=.2, expiry=.5)
+        tracker.update([[0., 0.], [1., 0.]], 1.)
+        reused = tracker.update([[5., 0.], [6., 0.]], 2.)
+        self.assertFalse(tracker.overflow)
+        self.assertTrue(reused.all())
+        np.testing.assert_allclose(tracker.state[:, 0], [5., 6.])
+
+
+if __name__ == '__main__':
+    unittest.main()

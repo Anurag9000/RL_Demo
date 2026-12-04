@@ -376,7 +376,11 @@ class PaperArenaFlatland:
             world += np.asarray([float(pose.x), float(pose.y)], dtype=np.float32)
             self.tracker.update(world, stamp)
             if self.tracker.overflow:
-                raise RuntimeError("Arena tracker capacity exceeded by detections")
+                raise RuntimeError(
+                    "Arena tracker capacity exceeded: detections=%d slots=%d active=%d" %
+                    (len(world), len(self.tracker.state),
+                     int(np.isfinite(self.tracker.last).sum()))
+                )
         except ValueError as exc:
             self.last_sensor_summary["detector_error"] = str(exc)
             raise RuntimeError("Arena scan or tracker observation is invalid") from exc
