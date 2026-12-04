@@ -1,5 +1,14 @@
 import math
+from pathlib import Path
+import sys
 import unittest
+
+# The repository also contains the newer CrowdNav++ ``crowd_sim`` package.
+# This regression exercises the pinned upstream SARL environment used by the
+# scenario adapter, so its package path must precede the repository root (the
+# current working directory is otherwise imported first by Python).
+SARL_ROOT = Path(__file__).resolve().parents[1] / "third_party" / "sarl"
+sys.path.insert(0, str(SARL_ROOT))
 
 from sarl_waffle.scenarios import PaperScenarios
 
