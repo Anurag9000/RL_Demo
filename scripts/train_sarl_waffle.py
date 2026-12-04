@@ -33,6 +33,8 @@ from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
 from sarl_waffle.checkpoint import capture as capture_checkpoint, restore as restore_checkpoint, file_digests, SCHEMA
+from sarl_waffle.training_schedule import (MAX_RL_EPISODES, EPSILON_DECAY_EPISODES, VALIDATION_INTERVAL_EPISODES,
+    VALIDATION_EPISODES, VALIDATION_TARGET_STREAK, rl_training_stop_reason)
 
 
 class RobotProxy:
@@ -357,8 +359,9 @@ def main():
               "upstream_commit":"20d678085c06831e658a65b9e20c8bb6f6ecdc10",
               "optimizer":"Adam (paper; upstream release uses SGD)",
               "imitation_episodes":3000,"imitation_epochs":50,"imitation_lr":.01,
+              "rl_episodes_max":MAX_RL_EPISODES,
               "rl_lr":.001,"batch_size":100,"rl_batches":100,"gamma":.9,
-              "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":5000,
+              "epsilon_start":.5,"epsilon_end":.1,"epsilon_decay_episodes":EPSILON_DECAY_EPISODES,
               "time_step":args.time_step,"episode_limit_s":args.episode_limit,
               "human_preferred_speed_mps":args.human_speed,
               "human_count":5,"human_radius_m":.3,
@@ -417,13 +420,14 @@ def main():
         "epsilon_end": manifest["epsilon_end"],
         "epsilon_decay_episodes": manifest["epsilon_decay_episodes"],
         "target_update_episodes": 50,
+        "max_rl_episodes": manifest["rl_episodes_max"],
         "checkpoint_interval_imitation_episodes": 50,
-        "checkpoint_interval_rl_episodes": 1000,
-        "validation_interval_episodes": 1000,
-        "validation_episodes": 100,
+        "checkpoint_interval_rl_episodes": VALIDATION_INTERVAL_EPISODES,
+        "validation_interval_episodes": VALIDATION_INTERVAL_EPISODES,
+        "validation_episodes": VALIDATION_EPISODES,
         "validation_success_rate_min": .9,
         "validation_collision_rate_max": .05,
-        "validation_streak_required": 3,
+        "validation_streak_required": VALIDATION_TARGET_STREAK,
         "heldout_test_bank_count": 2,
         "heldout_test_episodes_per_bank": 500,
         "heldout_test_episodes": 1000,
@@ -585,11 +589,12 @@ def main():
             # A recovery checkpoint may already contain three distinct
             # successful validations even if the process stopped before it
             # wrote the terminal model/manifest.
-            if streak >= 3:
+            stop_reason = rl_training_stop_reason(episode, streak)
+            if stop_reason == "validation_target_reached":
                 break
             policy.set_epsilon(.5-(.4*min(episode,5000)/5000))
-            if episode % 1000 == 0 and episode != last_validation_episode:
-                metrics=evaluate(env,robot,policy,100)
+            if episode % VALIDATION_INTERVAL_EPISODES == 0 and episode != last_validation_episode:
+                metrics=evaluate(env,robot,policy,VALIDATION_EPISODES)
                 metrics["episode"]=episode
                 streak=streak+1 if metrics["success_rate"]>=.9 and metrics["collision_rate"]<=.05 else 0
                 last_validation_episode=episode
@@ -600,11 +605,18 @@ def main():
                 save_recovery('reinforcement_learning', episode, streak)
                 write_validation_record(output / "validation.jsonl", metrics)
                 print("validation",metrics,"streak",streak,flush=True)
-                if streak>=3: break
+                if streak>=VALIDATION_TARGET_STREAK: break
                 if stop_requested:
                     manifest["status"] = "interrupted_resumable"
                     write_json_atomic(output / "manifest.json", manifest)
                     return
+            stop_reason = rl_training_stop_reason(episode, streak)
+            if stop_reason == "rl_episode_limit_reached":
+                manifest["status"] = "validation_target_not_reached"
+                manifest["training_stop_reason"] = stop_reason
+                manifest["rl_episodes_completed"] = episode
+                write_json_atomic(output / "manifest.json", manifest)
+                return
             robot.set_policy(policy)
             outcome=explorer.run_k_episodes(1,"train",update_memory=True,episode=episode)
             append_training_outcome(output / "training_outcomes.jsonl",
@@ -613,7 +625,7 @@ def main():
             trainer.optimize_batch(100)
             episode+=1
             if episode%50==0: explorer.update_target_model(policy.model)
-            if episode%1000==0:
+            if episode%VALIDATION_INTERVAL_EPISODES==0:
                 save_recovery('reinforcement_learning', episode, streak)
             if stop_requested:
                 save_recovery('reinforcement_learning', episode, streak)
