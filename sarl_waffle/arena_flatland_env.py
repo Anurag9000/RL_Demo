@@ -70,6 +70,12 @@ def require_successful_step_service(collector):
     collector.call_service_takeSimStep = call_service_checked
 
 
+def settle_reset_world(collector, ticks=10, step_s=0.01):
+    """Advance the freshly spawned Arena scene only through checked steps."""
+    for _ in range(ticks):
+        collector.call_service_takeSimStep(step_s)
+
+
 def set_sarl_final_goal(collector, goal_pose):
     """Keep Arena's planner subgoal from replacing SARL's episode goal."""
     collector._subgoal = goal_pose
@@ -395,8 +401,10 @@ class PaperArenaFlatland:
             if publisher.get_num_connections() == 0:
                 raise RuntimeError("Arena Tween2 pedestrian did not subscribe to its start topic")
             publisher.publish(Empty())
-        for _ in range(10):
-            self.env._sim_step_client()
+        # Use the checked public collector method. Calling its raw service
+        # proxy would bypass the wrapper above and could silently shorten the
+        # documented 0.1 s spawn-settling interval after a failed tick.
+        settle_reset_world(self.env.observation_collector)
         with (self.output / "episode_scenarios.jsonl").open("a") as handle:
             handle.write(json.dumps(case) + "\n")
         return {"scenario_id": case["id"]}
