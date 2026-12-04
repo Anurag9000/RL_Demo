@@ -116,10 +116,15 @@ assert collector._paired_odom_stamp == 12.5
 print('PASS paired odometry twist reaches the collector')
 skew,age=validate_flatland_sensor_timing(10.0,10.03,10.1)
 assert math.isclose(skew,.03) and math.isclose(age,.1)
-for stamps in ((10.,10.06,10.1),(10.,10.,10.21),(10.,10.,9.94)):
+for stamps in ((10.,10.06,10.1),(10.,10.,10.21)):
  try: validate_flatland_sensor_timing(*stamps)
  except ValueError: pass
  else: raise AssertionError('invalid Flatland scan timing accepted: %r' % (stamps,))
+skew,age=validate_flatland_sensor_timing(10.,10.,9.92)
+assert math.isclose(skew,0.) and math.isclose(age,0.)
+try: validate_flatland_sensor_timing(10.,10.,9.89)
+except ValueError: pass
+else: raise AssertionError('scan too far ahead of /clock accepted')
 print('PASS Flatland scan freshness and paired odometry timing boundaries')
 a=PaperScenarios(seed=1); b=PaperScenarios(seed=2)
 assert a.env.case_counter['train'] != b.env.case_counter['train']

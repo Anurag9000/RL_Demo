@@ -66,24 +66,28 @@ def classify_initial_terminal(scan_ranges, robot_pose, goal_pose,
 
 
 def validate_flatland_sensor_timing(scan_stamp, odom_stamp, sim_time,
-                                    sync_slop=0.05, max_scan_age=0.20):
+                                    sync_slop=0.05, max_scan_age=0.20,
+                                    max_future_age=0.10):
     """Reject stale or mismatched scan/odometry pairs using ROS sim time.
 
     Arena's collector uses a 50 ms approximate-time slop. The Waffle LDS
     publishes at 10 Hz, so a scan more than two periods behind the current
     stepped-world clock is too old to represent the observation at this policy
-    decision. A small negative age is permitted for callback ordering.
+    decision. Flatland sensor and odometry stamps can advance before the
+    separate /clock callback; allow up to 100 ms of bounded clock lag,
+    independently of the scan/odometry pairing tolerance.
     """
-    values = (scan_stamp, odom_stamp, sim_time, sync_slop, max_scan_age)
+    values = (scan_stamp, odom_stamp, sim_time, sync_slop, max_scan_age,
+              max_future_age)
     if not all(math.isfinite(float(value)) for value in values):
         raise ValueError("non-finite Flatland sensor timestamp")
     skew = abs(float(scan_stamp) - float(odom_stamp))
     age = float(sim_time) - float(scan_stamp)
     if skew > sync_slop:
         raise ValueError("scan/odometry skew %.6f s exceeds %.6f s" % (skew, sync_slop))
-    if age < -sync_slop or age > max_scan_age:
+    if age < -max_future_age or age > max_scan_age:
         raise ValueError("scan age %.6f s is outside [%.6f, %.6f] s" %
-                         (age, -sync_slop, max_scan_age))
+                         (age, -max_future_age, max_scan_age))
     return skew, max(0.0, age)
 
 
