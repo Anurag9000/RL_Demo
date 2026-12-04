@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "third_party" / "sarl"))
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "third_party" / "sarl"))
 
 from crowd_sim.envs.utils.info import Collision, Danger, Nothing, ReachGoal, Timeout
 from scripts.train_sarl_waffle import probe_terminal_outcome
