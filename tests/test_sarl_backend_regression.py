@@ -89,9 +89,10 @@ try: e._observe()
 except RuntimeError as exc: assert 'stale' in str(exc)
 else: raise AssertionError('stale scan accepted')
 print('PASS stale scan is rejected')
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=1.))); e._observe=lambda:'ready'
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=1.),_first_sync_obs=True)); e._observe=lambda:'ready'
 assert e.reset('train')=='ready'
 assert (e.env.observation_collector._subgoal.x,e.env.observation_collector._subgoal.y)==(0.,4.)
+assert e.env.observation_collector._first_sync_obs is False
 print('PASS Flatland long-route reset ignores an intermediate planner subgoal')
 from sarl_waffle.arena_flatland_env import retain_synchronized_twist
 paired_twist=N(linear=N(x=.17,y=-.03)); paired_pose=N(x=1.,y=2.,theta=.5)

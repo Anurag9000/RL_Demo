@@ -406,6 +406,11 @@ class PaperArenaFlatland:
         self.global_time = 0.0
         expected = case["robot_goal"]
         self._goal_pose = self.Pose2D(float(expected[0]), float(expected[1]), 0.0)
+        # FlatlandEnv.reset() itself collects an observation. Arena's default
+        # collector returns the first matched pair in its queue, which can be
+        # stale after reset-time world stepping. SARL always requires the
+        # newest pair, including for the initial observation.
+        self.env.observation_collector._first_sync_obs = False
         self.env.reset()
         # The plan manager can publish an intermediate navigation subgoal for
         # long routes. SARL's goal feature and terminal reward must use the
