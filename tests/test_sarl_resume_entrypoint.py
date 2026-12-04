@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory() as directory:
   final_state=train.capture_checkpoint('reinforcement_learning',1001,3,
       policy.model,optimizer,target,replay,env.scenarios,env.world,
       last_validation_episode=1000,
-      last_validation_record={'episode':1000,'successes':100})
+      last_validation_record={**good_metrics,'episode':1000})
   final_state['config']=boundary['config']; torch.save(final_state,output/'recovery.pt')
   def heldout_evaluation(fake_env,fake_robot,fake_policy,episodes,phase='val'):
    assert episodes==500 and phase=='test'
