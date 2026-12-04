@@ -108,9 +108,16 @@ def next_waypoint(own, actors, *, resolution=0.08, lookahead=0.48,
     while route[-1] != start_cell:
         route.append(parent[route[-1]])
     route.reverse()
-    waypoint = goal
+    waypoint = start
     for node in route[1:]:
-        waypoint = position(node)
-        if math.dist(start, waypoint) >= lookahead:
+        candidate = position(node)
+        # A*'s 8-connected path is collision-free on the inflated grid, but a
+        # straight-line expert can cut across the corner between grid nodes.
+        # Only expose waypoints with a clear swept segment from the current
+        # robot center. Continue along the route to find the furthest visible
+        # node near the requested lookahead.
+        if segment_clear(start, candidate):
+            waypoint = candidate
+        if math.dist(start, candidate) >= lookahead:
             break
     return waypoint
