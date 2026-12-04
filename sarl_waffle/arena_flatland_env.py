@@ -37,6 +37,39 @@ def retain_synchronized_twist(collector):
     collector.process_robot_state_msg = process_with_twist
 
 
+def require_successful_step_service(collector):
+    """Fail closed if Arena swallows a failed world-step service transaction."""
+    client = collector._sim_step_client
+    state = {"success": False, "error": None}
+
+    def checked_client(request):
+        try:
+            response = client(request)
+        except Exception as exc:
+            state["error"] = exc
+            raise
+        if getattr(response, "success", False):
+            state["success"] = True
+            state["error"] = None
+        else:
+            state["error"] = RuntimeError("Arena step service returned success=false")
+        return response
+
+    collector._sim_step_client = checked_client
+    call_service = collector.call_service_takeSimStep
+
+    def call_service_checked(t=None):
+        state["success"] = False
+        state["error"] = None
+        result = call_service(t)
+        if not state["success"]:
+            error = state["error"]
+            raise RuntimeError("Arena did not complete a world step") from error
+        return result
+
+    collector.call_service_takeSimStep = call_service_checked
+
+
 def set_sarl_final_goal(collector, goal_pose):
     """Keep Arena's planner subgoal from replacing SARL's episode goal."""
     collector._subgoal = goal_pose
@@ -182,6 +215,9 @@ class PaperArenaFlatland:
         # Arena's internal synchronizer discards the twist returned alongside
         # the paired odometry pose. Retain it when that same message is read.
         retain_synchronized_twist(self.env.observation_collector)
+        # The pinned collector logs and swallows ROS service exceptions. A
+        # failed world step must not be counted as one policy-time interval.
+        require_successful_step_service(self.env.observation_collector)
         self._next_case = None
         self._goal_pose = None
         self.env.task = _PaperTask(self)
