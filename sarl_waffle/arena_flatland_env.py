@@ -472,6 +472,8 @@ class PaperArenaFlatland:
     def reset(self, phase, case_index=None):
         retry_case_index = case_index
         self.last_reset_sensor_retries = 0
+        if not hasattr(self, "last_sensor_summary"):
+            self.last_sensor_summary = {}
         for attempt in range(3):
             case = self.scenarios.generate(phase, case=retry_case_index)
             self._next_case = case
