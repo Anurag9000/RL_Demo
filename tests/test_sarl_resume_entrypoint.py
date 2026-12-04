@@ -159,7 +159,14 @@ with tempfile.TemporaryDirectory() as directory:
   assert len(heldout['scenario_seed_banks'])==2
   assert [bank['episodes'] for bank in heldout['scenario_seed_banks']]==[500,500]
   assert heldout['seed']==457 and heldout['training_room_area_m2']==5.
-  assert json.loads((output/'manifest.json').read_text())['heldout_test_status']=='completed'
+  final_manifest=json.loads((output/'manifest.json').read_text())
+  assert final_manifest['heldout_test_status']=='completed'
+  assert heldout['evaluation_protocol']=='sarl_two_disjoint_500_case_test_banks_v1'
+  assert heldout['run_identity_sha256']==final_manifest['run_identity_sha256']
+  assert heldout['source_file_sha256']==final_manifest['source_file_sha256']
+  assert heldout['converged_model_sha256']==final_manifest['converged_model_sha256']
+  assert heldout['converged_model_sha256']==train.file_digests(
+      {'converged_model':output/'converged_model.pt'})['converged_model']
  # SIGINT is handled cooperatively: complete the current episode, persist that
  # boundary, and return a resumable run instead of terminating in the rollout.
  signal_output=root/'experiments'/'signal-test'

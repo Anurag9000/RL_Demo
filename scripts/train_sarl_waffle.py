@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Train the original SARL value method with Gazebo or Arena Flatland."""
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -356,6 +357,13 @@ def write_json_atomic(path, value):
     os.replace(tmp, path)
 
 
+def canonical_digest(value):
+    """Hash a JSON-compatible run identity with stable key ordering."""
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=True, allow_nan=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--run-root", type=Path, required=True)
@@ -507,6 +515,12 @@ def main():
                      ('waffle_train_%gm2' % args.room_area_m2))
         identity_files.update(tree_files(arena_map, 'arena_map'))
     config_identity['file_sha256'] = file_digests(identity_files)
+    run_identity_sha256 = canonical_digest(config_identity)
+    # Preserve the exact source/config identity in the durable run manifest as
+    # well as in recovery.pt; final held-out metrics must identify the model
+    # and implementation that produced them.
+    manifest["run_identity_sha256"] = run_identity_sha256
+    manifest["source_file_sha256"] = config_identity["file_sha256"]
     resume_state = None
     if args.resume:
         resume_state = torch.load(output / "recovery.pt", map_location="cpu", weights_only=False)
@@ -678,7 +692,13 @@ def main():
                 manifest["status"] = "interrupted_resumable"
                 write_json_atomic(output / "manifest.json", manifest)
                 return
-        save(output / "converged_model.pt",policy.model.state_dict())
+        converged_model = output / "converged_model.pt"
+        save(converged_model,policy.model.state_dict())
+        converged_model_sha256 = file_digests({"converged_model": converged_model})[
+            "converged_model"]
+        manifest["status"] = "heldout_evaluation"
+        manifest["converged_model_sha256"] = converged_model_sha256
+        write_json_atomic(output / "manifest.json", manifest)
         heldout_banks = [evaluate(env, robot, policy, 500, phase="test", first_case=bank * 500)
                          for bank in range(2)]
         heldout_ids = [case for bank in heldout_banks for case in bank["scenario_ids"]]
@@ -705,13 +725,18 @@ def main():
                        for name in sorted({name for bank in heldout_banks
                                            for name in bank.get("scenario_family_counts", {})})},
                    "scenario_seed_banks": heldout_banks}
+        heldout["evaluation_protocol"] = "sarl_two_disjoint_500_case_test_banks_v1"
         heldout["seed"] = args.seed
+        heldout["run_identity_sha256"] = run_identity_sha256
+        heldout["converged_model_sha256"] = converged_model_sha256
+        heldout["source_file_sha256"] = config_identity["file_sha256"]
         heldout["training_backend"] = args.backend
         heldout["training_room_area_m2"] = args.room_area_m2
         heldout["training_human_speed_mps"] = args.human_speed
         heldout["training_episode_limit_s"] = args.episode_limit
         write_json_atomic(output / "heldout_test.json", heldout)
         manifest["heldout_test_status"] = "completed"
+        manifest["heldout_test_protocol"] = heldout["evaluation_protocol"]
         manifest["heldout_test_episodes"] = heldout["episodes"]
         manifest["heldout_test_bank_count"] = len(heldout_banks)
         manifest["heldout_test_successes"] = heldout["successes"]
