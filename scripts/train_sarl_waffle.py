@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Train the original SARL value method with Gazebo or Arena Flatland."""
 import argparse
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -39,6 +41,24 @@ from sarl_waffle.training_schedule import (MAX_RL_EPISODES, EPSILON_DECAY_EPISOD
     VALIDATION_EPISODES, VALIDATION_TARGET_STREAK, rl_training_stop_reason)
 
 HELDOUT_EVALUATION_PROTOCOL = "sarl_two_disjoint_500_case_test_banks_v2"
+
+
+@contextmanager
+def run_directory_lock(output):
+    """Prevent concurrent trainers from mutating one run's durable state."""
+    lock_path = Path(output) / ".sarl_training.lock"
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("another SARL trainer already owns output directory: %s" % output) from exc
+        yield
+    finally:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
 
 
 class RobotProxy:
@@ -424,6 +444,11 @@ def main():
             raise ValueError("resume requires an existing recovery.pt and cannot use probe mode")
     else:
         output.mkdir(parents=True,exist_ok=False)
+    with run_directory_lock(output):
+        return _run_training(args, root, output)
+
+
+def _run_training(args, root, output):
     torch.set_num_threads(1)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
