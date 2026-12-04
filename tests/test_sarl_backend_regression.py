@@ -8,7 +8,7 @@ from sarl_waffle.arena_flatland_env import (PaperArenaFlatland, set_physical_col
     classify_initial_terminal)
 from sarl_waffle.arena_flatland_env import validate_flatland_sensor_timing
 from sarl_waffle.gazebo_env import PaperGazebo
-from crowd_sim.envs.utils.info import Collision, ReachGoal, Timeout
+from crowd_sim.envs.utils.info import Collision, Danger, ReachGoal, Timeout
 from gazebo_sim.world import source_digest
 
 class Tracker:
@@ -208,6 +208,7 @@ print('PASS checkpoint identity detects changed or missing inputs')
 # RL timeouts are truncations, not terminal failures: bootstrap their final
 # state into replay. Imitation data remains limited to completed episodes.
 from crowd_nav.utils.explorer import Explorer
+from unittest.mock import patch
 class ScalarPolicy:
  last_state=None
  def set_phase(self,phase): pass
@@ -231,3 +232,32 @@ for imitation,expected_size in ((False,1),(True,0)):
   value=float(memory.memory[0][1])
   assert abs(value-(.9**(.5*.2)))<1e-6, (value,.9**(.5*.2))
 print('PASS RL timeout bootstraps final state into replay; imitation excludes timeout')
+
+# Multi-step truncation must bootstrap its last transition from the final
+# observation while earlier transitions retain their next-state TD target. The timeout rate denominator must
+# use elapsed simulator time, not the configured timeout when a backend ends
+# early.
+class TwoStepTimeoutEnv:
+ def __init__(self): self.time_limit=1.; self.global_time=0.; self.calls=0
+ def reset(self,phase): self.global_time=0.; self.calls=0; return 0.
+ def step(self,action):
+  self.calls+=1; self.global_time+=.25
+  if self.calls==1: return .25,0.,False,Danger(.1)
+  return .5,0.,True,Timeout()
+class QuarterStepRobot(ScalarRobot): time_step=.25
+class IdentityTarget(torch.nn.Module):
+ def forward(self,state): return state[:,:1]
+memory=ReplayMemory(4); ex=Explorer(TwoStepTimeoutEnv(),QuarterStepRobot(),torch.device('cpu'),memory,.9)
+ex.update_target_model(IdentityTarget())
+with patch('crowd_nav.utils.explorer.logging.info') as log:
+ result=ex.run_k_episodes(1,'val',update_memory=True,imitation_learning=False)
+gamma=.9**(.25*.2)
+assert result['stored_episodes']==1 and result['stored_transitions']==2 and len(memory)==2
+assert abs(float(memory.memory[0][1])-gamma*.25)<1e-6
+assert abs(float(memory.memory[1][1])-gamma*.5)<1e-6
+assert abs(log.call_args_list[-1].args[1]-.5)<1e-6, log.call_args_list[-1].args
+memory=ReplayMemory(4); ex=Explorer(TwoStepTimeoutEnv(),QuarterStepRobot(),torch.device('cpu'),memory,.9)
+ex.update_target_model(IdentityTarget())
+result=ex.run_k_episodes(1,'train',update_memory=True,imitation_learning=True)
+assert result['timeouts']==1 and result['stored_episodes']==0 and len(memory)==0
+print('PASS multi-step timeout bootstrap, early-timeout elapsed denominator, and imitation exclusion')

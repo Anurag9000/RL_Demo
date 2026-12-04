@@ -61,7 +61,10 @@ class Explorer(object):
             elif isinstance(info, Timeout):
                 timeout += 1
                 timeout_cases.append(i)
-                timeout_times.append(self.env.time_limit)
+                # Use elapsed simulator time, which may be shorter than the
+                # configured limit when an adapter terminates early. This is
+                # used by validation's per-step danger-rate denominator.
+                timeout_times.append(float(self.env.global_time))
             else:
                 raise ValueError('Invalid end signal from environment')
 
