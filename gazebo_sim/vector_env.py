@@ -97,6 +97,15 @@ class PerWorld:
         self.last_sim_time=-math.inf
         self.scan=None
         self.commands=[]
+        # Keep one policy-level request per SARL decision, separately from
+        # the higher-rate substep commands sent to the native worker.  Truth
+        # pose alone cannot distinguish a policy stall from command clipping,
+        # motor lag, or failed actuation.
+        self.policy_actions=[]
+        self.truth_robot_yaw_trace=[]
+        self.odom_trace=[]
+        self.wheel_derived_twist_trace=[]
+        self.wheel_trace=[]
         self.forecasts=[]
         self.episode_terms={}
         self.detection_overflows=0
@@ -130,6 +139,10 @@ class PerWorld:
             raise RuntimeError('Initial Gazebo contact qualification failed')
         self.ingest(self.state)
         self.truth_robot_trace=[np.asarray(self.state['truth'][:2],dtype=np.float64)]
+        self.truth_robot_yaw_trace=[float(self.state['truth'][2])]
+        self.odom_trace=[np.asarray(self.state['odom'],dtype=np.float64).copy()]
+        self.wheel_derived_twist_trace=[np.asarray(self.state['twist'],dtype=np.float64).copy()]
+        self.wheel_trace=[np.asarray(self.state['wheels'],dtype=np.float64).copy()]
         self.truth_human_trace=[np.asarray(self.state['humans'],dtype=np.float64).copy()]
         self.truth_time_trace=[float(self.state['time'])]
         self.truth_human_ids=np.asarray([f'person_{i}' for i in range(self.n)])
@@ -352,7 +365,9 @@ class PerWorld:
 
     def step(self,latent,human_velocity):
         start=time.perf_counter()
+        latent=np.asarray(latent,dtype=np.float64).reshape(2)
         requested=native_twist(latent,self.cfg.waffle_limits)
+        command_start=len(self.commands)
         prev=np.asarray(self.state['truth'])
         before=np.linalg.norm(prev[:2]-self.goal)
         old_cost=self.static_route.next(prev[:2])[1] if self.obstacle_policy else before
@@ -380,15 +395,13 @@ class PerWorld:
             # A partial intervention may authorize a turn. The worker's stop
             # bit flushes the motor delay queue and must not erase that turn.
             state=self.worker.step(self.physics_iterations,*cmd,hv,blocked and cmd==(0.,0.))
-            self.commands.append(dict(time=float(state['time']),requested=list(requested),
-                executed=list(cmd),measured_twist=list(state['twist']),blocked=bool(blocked),
+            self.commands.append(dict(policy_step=self.steps,time=float(state['time']),requested=list(requested),
+                executed=list(cmd),wheel_derived_twist=list(state['twist']),blocked=bool(blocked),
                 gate_reason=getattr(self,'gate_reason',''),
                 **getattr(self,'guard_diagnostics',{}),
+                truth_pose=list(state['truth']),odom_pose=list(state['odom']),
+                wheel_speeds=list(state['wheels']),
                 scan_age_s=float(self.state['time']-self.scan[1]['stamp'])))
-            if self.obstacle_policy:
-                reason='collision' if collision else self.gate_reason
-                self.commands.append((state['time'],*requested,*cmd,*state['twist'],
-                                      blocked,reason))
             self.timing['physics_ipc_s']+=time.perf_counter()-t0
             self.state=state
             self.ingest(state)
@@ -413,8 +426,17 @@ class PerWorld:
             path+=state['path'];turn+=state['turn']
             prev,last_h=p,h
         self.steps+=1
+        substeps=self.commands[command_start:]
+        self.policy_actions.append(dict(step=self.steps-1,latent=latent.tolist(),
+            requested=list(requested),executed=[x['executed'] for x in substeps],
+            wheel_derived=[x['wheel_derived_twist'] for x in substeps],
+            blocked=[x['blocked'] for x in substeps]))
         self.human_velocity=(last_h-initial_humans)/self.cfg.env.time_step
         self.truth_robot_trace.append(np.asarray(prev[:2],dtype=np.float64).copy())
+        self.truth_robot_yaw_trace.append(float(prev[2]))
+        self.odom_trace.append(np.asarray(self.state['odom'],dtype=np.float64).copy())
+        self.wheel_derived_twist_trace.append(np.asarray(self.state['twist'],dtype=np.float64).copy())
+        self.wheel_trace.append(np.asarray(self.state['wheels'],dtype=np.float64).copy())
         self.truth_human_trace.append(np.asarray(last_h,dtype=np.float64).copy())
         self.truth_time_trace.append(float(self.state['time']))
         dist=float(np.linalg.norm(prev[:2]-self.goal))
@@ -617,7 +639,15 @@ class GazeboVecEnv(VecEnv):
         robot=np.asarray(world.truth_robot_trace,dtype=np.float32)
         humans=np.asarray(world.truth_human_trace,dtype=np.float32)
         times=np.asarray(world.truth_time_trace,dtype=np.float64)
-        if len(robot)!=world.steps+1 or len(humans)<len(robot)+4 or len(times)!=len(humans):
+        if (len(robot)!=world.steps+1 or len(humans)<len(robot)+4 or len(times)!=len(humans)
+                or len(world.policy_actions)!=world.steps
+                or len(world.commands)!=world.steps*world.substeps
+                or [x['policy_step'] for x in world.commands]!=
+                   [i for i in range(world.steps) for _ in range(world.substeps)]
+                or len(world.truth_robot_yaw_trace)!=len(robot)
+                or len(world.odom_trace)!=len(robot)
+                or len(world.wheel_derived_twist_trace)!=len(robot)
+                or len(world.wheel_trace)!=len(robot)):
             raise RuntimeError('evaluation truth trace is incomplete or lacks the four-frame suffix')
         if not np.isfinite(times).all() or np.any(np.diff(times)<=0):
             raise RuntimeError('evaluation truth timestamps are invalid or nonmonotonic')
@@ -627,7 +657,25 @@ class GazeboVecEnv(VecEnv):
         sd_valid=sd_value is not None and np.isfinite(sd_value)
         with tmp.open('wb') as stream:
             np.savez_compressed(stream,
+                trace_schema_version=np.asarray(2,dtype=np.int32),
                 robot_positions=robot,human_positions=humans,human_radii=np.asarray(world.radius,dtype=np.float32),
+                robot_yaws=np.asarray(world.truth_robot_yaw_trace,dtype=np.float32),
+                robot_odom=np.asarray(world.odom_trace,dtype=np.float32),
+                wheel_derived_twist=np.asarray(world.wheel_derived_twist_trace,dtype=np.float32),
+                wheel_speeds=np.asarray(world.wheel_trace,dtype=np.float32),
+                action_latents=np.asarray([x['latent'] for x in world.policy_actions],dtype=np.float32),
+                requested_twist=np.asarray([x['requested'] for x in world.policy_actions],dtype=np.float32),
+                substep_policy_index=np.asarray([x['policy_step'] for x in world.commands],dtype=np.int32),
+                substep_times=np.asarray([x['time'] for x in world.commands],dtype=np.float64),
+                substep_requested=np.asarray([x['requested'] for x in world.commands],dtype=np.float32),
+                substep_executed=np.asarray([x['executed'] for x in world.commands],dtype=np.float32),
+                substep_wheel_derived_twist=np.asarray([x['wheel_derived_twist'] for x in world.commands],dtype=np.float32),
+                substep_truth_pose=np.asarray([x['truth_pose'] for x in world.commands],dtype=np.float32),
+                substep_odom_pose=np.asarray([x['odom_pose'] for x in world.commands],dtype=np.float32),
+                substep_wheel_speeds=np.asarray([x['wheel_speeds'] for x in world.commands],dtype=np.float32),
+                substep_blocked=np.asarray([x['blocked'] for x in world.commands],dtype=np.bool_),
+                substep_gate_reason=np.asarray([x['gate_reason'] for x in world.commands]),
+                substep_scan_age_s=np.asarray([x['scan_age_s'] for x in world.commands],dtype=np.float32),
                 robot_radius=np.asarray(self.cfg.robot.radius,dtype=np.float32),future_steps=np.asarray(5,dtype=np.int32),
                 policy_dt=np.asarray(self.cfg.env.time_step,dtype=np.float64),
                 robot_times=times[:len(robot)],human_times=times,

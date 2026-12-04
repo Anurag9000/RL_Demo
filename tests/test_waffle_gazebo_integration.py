@@ -69,14 +69,55 @@ class FakeDetector:
 
 
 class Integration(unittest.TestCase):
+    def test_eval_trace_preserves_policy_to_actuation_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            world=SimpleNamespace(
+                truth_robot_trace=[np.array([0.,0.]),np.array([.01,0.])],
+                truth_robot_yaw_trace=[0.,.02],
+                odom_trace=[np.array([0.,0.,0.]),np.array([.01,0.,.02])],
+                wheel_derived_twist_trace=[np.array([0.,0.]),np.array([.04,.08])],
+                wheel_trace=[np.array([0.,0.]),np.array([1.,1.5])],
+                truth_human_trace=[np.array([[1.,0.]]) for _ in range(6)],
+                truth_time_trace=list(np.arange(6,dtype=float)*.05), steps=1,
+                policy_actions=[dict(latent=[.2,-.3],requested=[.04,-.15])],
+                commands=[dict(policy_step=0,time=.05,requested=[.04,-.15],
+                    executed=[.02,-.1],wheel_derived_twist=[.04,.08],blocked=True,scan_age_s=.01,
+                    gate_reason='fixture',truth_pose=[.01,0.,.02],odom_pose=[.01,0.,.02],
+                    wheel_speeds=[1.,1.5])],
+                radius=np.array([.3]),scenario={'id':'fixture'},truth_human_ids=np.array(['p0']),
+                substeps=1,
+                obstacle_policy=False,forecasts=[])
+            env=GazeboVecEnv.__new__(GazeboVecEnv)
+            env.worlds=[world]
+            env.eval_trace_dir=Path(tmp)
+            env.eval_hashes=dict(profile_sha256='p',checkpoint_sha256='c',detector_sha256='d',
+                                 model_sdf_sha256='m',worker_sha256='w')
+            env.cfg=SimpleNamespace(robot=SimpleNamespace(radius=.208),env=SimpleNamespace(time_step=.25))
+            env.args=SimpleNamespace(waffle_scene_split='validation',seed=7)
+            env._save_eval_trace(0,3,'fixture',1,dict(paper_sd_m=float('nan'),paper_itr=float('nan'),outcome=2))
+            with np.load(Path(tmp)/'lane-000-episode-0001-case-000003.npz') as saved:
+                self.assertEqual(int(saved['trace_schema_version']),2)
+                np.testing.assert_allclose(saved['action_latents'],[[.2,-.3]])
+                np.testing.assert_allclose(saved['requested_twist'],[[.04,-.15]])
+                np.testing.assert_allclose(saved['substep_executed'],[[.02,-.1]])
+                np.testing.assert_allclose(saved['wheel_derived_twist'],[[0.,0.],[.04,.08]])
+                np.testing.assert_allclose(saved['substep_truth_pose'],[[.01,0.,.02]])
+                np.testing.assert_allclose(saved['substep_odom_pose'],[[.01,0.,.02]])
+                np.testing.assert_allclose(saved['substep_wheel_speeds'],[[1.,1.5]])
+                self.assertEqual(saved['substep_gate_reason'][0],'fixture')
+                np.testing.assert_allclose(saved['robot_yaws'],[0.,.02])
+                np.testing.assert_array_equal(saved['substep_blocked'],[True])
+
     def test_simulated_no_return_does_not_mask_missing_or_too_close(self):
         world=PerWorld.__new__(PerWorld)
         world.g={}
-        world.cfg=SimpleNamespace(waffle_safety=safety_parameters(None,.25))
+        world.cfg=SimpleNamespace(waffle_safety=safety_parameters(None,.25),
+            waffle_limits=DriveLimits(max_linear=.2,max_angular=.5))
+        world.laser=dict(offset_x=0.,offset_y=0.,yaw=0.)
         world.state={'time':1.,'twist':[0.,0.]}
         world.fault=False
         world.points=np.empty((0,2))
-        meta={'stamp':1.,'min':.12,'max':3.5,'angle_step':2*math.pi/360}
+        meta={'stamp':1.,'min':.12,'max':3.5,'angle_min':0.,'angle_step':2*math.pi/360}
         rays=np.full(360,2.)
         rays[:45]=np.inf
         world.scan=rays,meta
