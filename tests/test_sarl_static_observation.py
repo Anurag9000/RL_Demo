@@ -98,6 +98,20 @@ def test_proxy_collision_boundary_matches_scan_surface():
     assert np.isclose(robot_contact_x, surface_x - own_radius, atol=1e-9)
 
 
+def test_sarl_lookahead_penalizes_static_proxy_overlap_at_robot_footprint():
+    from crowd_sim.envs.utils.state import FullState, ObservableState
+    from sarl_waffle.policy import WaffleSARL
+
+    policy = WaffleSARL(.2, 1.82, .5, max_humans=41)
+    # The measured surface is at x=.208; a 3 cm proxy lies outside it at
+    # .238. Robot-center contact is x=0.0, one robot radius before the wall.
+    proxy = ObservableState(.238, 0., 0., 0., STATIC_PROXY_RADIUS_M)
+    overlapping = FullState(.001, 0., 0., 0., .208, 0., 1.5, .2, 0.)
+    clear = FullState(-.01, 0., 0., 0., .208, 0., 1.5, .2, 0.)
+    assert policy.compute_reward(overlapping, [proxy]) == -.25
+    assert np.isclose(policy.compute_reward(clear, [proxy]), -.0475)
+
+
 def test_scan_only_scene_with_clear_returns_adds_no_static_proxy():
     ranges = np.full(360, np.inf)
     state = joint_state(
@@ -244,6 +258,7 @@ if __name__ == "__main__":
     test_returns_on_detected_person_are_not_duplicated_as_static_obstacles()
     test_proxy_respects_robot_heading_and_sensor_translation()
     test_proxy_collision_boundary_matches_scan_surface()
+    test_sarl_lookahead_penalizes_static_proxy_overlap_at_robot_footprint()
     test_scan_only_scene_with_clear_returns_adds_no_static_proxy()
     test_flatland_imitation_expert_avoids_scan_derived_static_block()
     test_both_experts_receive_static_route_waypoint_but_keep_real_goal_in_state()
