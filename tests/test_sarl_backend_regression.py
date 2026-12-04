@@ -5,6 +5,7 @@ from types import SimpleNamespace as N
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'third_party/sarl'))
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland, set_physical_collision_radius
+from sarl_waffle.arena_flatland_env import validate_flatland_sensor_timing
 from sarl_waffle.gazebo_env import PaperGazebo
 from crowd_sim.envs.utils.info import Collision, ReachGoal, Timeout
 from gazebo_sim.world import source_digest
@@ -19,7 +20,8 @@ class Engine:
 for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,(-1,0))]:
  e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1,sensor_range=3.5));
  e._goal_pose=N(x=0.,y=4.,theta=0.)
- e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_subgoal=N(x=99.,y=99.)))
+ e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_paired_odom_stamp=1.,_subgoal=N(x=99.,y=99.)))
+ e.rospy=N(Time=N(now=lambda:N(to_sec=lambda:1.)))
  s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2,0.),atol=1e-6)
 print('PASS flatland detection transform and world-frame velocity')
 arena_reward=N(robot_radius=.283,safe_dist=.433)
@@ -98,6 +100,13 @@ assert collector.process_robot_state_msg(N(header=N(stamp=N(to_sec=lambda:12.5))
 assert collector._robot_vel is paired_twist
 assert collector._paired_odom_stamp == 12.5
 print('PASS paired odometry twist reaches the collector')
+skew,age=validate_flatland_sensor_timing(10.0,10.03,10.1)
+assert math.isclose(skew,.03) and math.isclose(age,.1)
+for stamps in ((10.,10.06,10.1),(10.,10.,10.21),(10.,10.,9.94)):
+ try: validate_flatland_sensor_timing(*stamps)
+ except ValueError: pass
+ else: raise AssertionError('invalid Flatland scan timing accepted: %r' % (stamps,))
+print('PASS Flatland scan freshness and paired odometry timing boundaries')
 a=PaperScenarios(seed=1); b=PaperScenarios(seed=2)
 assert a.env.case_counter['train'] != b.env.case_counter['train']
 assert a.env.case_counter['val'] == b.env.case_counter['val'] == 0

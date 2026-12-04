@@ -47,6 +47,28 @@ def set_physical_collision_radius(env, radius):
     env.reward_calculator.robot_radius = float(radius)
 
 
+def validate_flatland_sensor_timing(scan_stamp, odom_stamp, sim_time,
+                                    sync_slop=0.05, max_scan_age=0.20):
+    """Reject stale or mismatched scan/odometry pairs using ROS sim time.
+
+    Arena's collector uses a 50 ms approximate-time slop. The Waffle LDS
+    publishes at 10 Hz, so a scan more than two periods behind the current
+    stepped-world clock is too old to represent the observation at this policy
+    decision. A small negative age is permitted for callback ordering.
+    """
+    values = (scan_stamp, odom_stamp, sim_time, sync_slop, max_scan_age)
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("non-finite Flatland sensor timestamp")
+    skew = abs(float(scan_stamp) - float(odom_stamp))
+    age = float(sim_time) - float(scan_stamp)
+    if skew > sync_slop:
+        raise ValueError("scan/odometry skew %.6f s exceeds %.6f s" % (skew, sync_slop))
+    if age < -sync_slop or age > max_scan_age:
+        raise ValueError("scan age %.6f s is outside [%.6f, %.6f] s" %
+                         (age, -sync_slop, max_scan_age))
+    return skew, max(0.0, age)
+
+
 class PaperArenaFlatland:
     """PaperGazebo-compatible runner backed by the pinned Arena Flatland env."""
 
@@ -74,6 +96,8 @@ class PaperArenaFlatland:
         self.scenarios = scenarios
         self.time_limit = float(config.env.time_limit)
         self.time_step = float(config.env.time_step)
+        self.sensor_sync_slop_s = 0.05  # pinned Arena ObservationCollector setting
+        self.sensor_max_age_s = 0.20   # two 10 Hz LDS periods
         self.global_time = 0.0
         self.case_size = {"val": 100, "test": 500}
         self.current = None
@@ -309,6 +333,20 @@ class PaperArenaFlatland:
                     time.sleep(0.01)
             if stamp <= self.tracker.stamp:
                 raise RuntimeError("Arena returned a stale or non-increasing synchronized scan")
+        odom_stamp = getattr(collector, "_paired_odom_stamp", None)
+        try:
+            skew, age = validate_flatland_sensor_timing(
+                stamp, odom_stamp, self.rospy.Time.now().to_sec(),
+                self.sensor_sync_slop_s, self.sensor_max_age_s,
+            )
+        except (TypeError, ValueError) as exc:
+            self.last_sensor_summary = {
+                "scan_stamp_s": stamp,
+                "paired_odom_stamp_s": odom_stamp,
+                "sim_time_s": self.rospy.Time.now().to_sec(),
+                "timing_error": str(exc),
+            }
+            raise RuntimeError("Arena observation failed sensor freshness validation") from exc
         raw = np.asarray(scan.ranges, dtype=np.float32)
         valid = np.isfinite(raw) & (raw >= float(scan.range_min)) & (raw <= float(scan.range_max)) & (raw > 0.)
         self.last_sensor_summary = {
@@ -316,11 +354,10 @@ class PaperArenaFlatland:
             "valid_returns": int(valid.sum()),
             "nearest_return_m": float(raw[valid].min()) if valid.any() else None,
             "scan_stamp_s": stamp,
-            "paired_odom_stamp_s": getattr(collector, "_paired_odom_stamp", None),
+            "paired_odom_stamp_s": odom_stamp,
+            "scan_age_s": age,
+            "scan_odom_skew_s": skew,
         }
-        if self.last_sensor_summary["paired_odom_stamp_s"] is not None:
-            self.last_sensor_summary["scan_odom_skew_s"] = abs(
-                stamp - self.last_sensor_summary["paired_odom_stamp_s"])
         try:
             local = self.engine.detect(scan.ranges, float(scan.range_min), float(scan.range_max))
             self.last_sensor_summary["detector_centers"] = int(len(local))
