@@ -7,7 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "third_party/sarl"))
-from sarl_waffle.scenarios import PaperScenarios
+from sarl_waffle.scenarios import PaperScenarios, RESET_CLEARANCE_M
 
 
 class SARLRoomBoundsTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class SARLRoomBoundsTests(unittest.TestCase):
                             for ox, oy, other_radius in agents[:i]:
                                 self.assertGreaterEqual(
                                     math.hypot(x - ox, y - oy),
-                                    radius + other_radius + .0009,
+                                    radius + other_radius + RESET_CLEARANCE_M + .0009,
                                 )
                         for x, y, radius in (
                             (case["robot_start"][0], case["robot_start"][1], robot_radius),
