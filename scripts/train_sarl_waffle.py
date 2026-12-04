@@ -25,6 +25,7 @@ from arguments import get_args
 from crowd_nav.utils.explorer import Explorer
 from crowd_nav.utils.memory import ReplayMemory
 from crowd_nav.utils.trainer import Trainer
+from waffle_pi.profile import training_speed_provenance
 from crowd_sim.envs.utils.info import ReachGoal, Collision
 from sarl_waffle.expert import WaffleORCA
 from sarl_waffle.flatland_expert import FlatlandScriptedCrowdExpert
@@ -349,8 +350,9 @@ def main():
               "human_preferred_speed_mps":args.human_speed,
               "human_count":5,"human_radius_m":.3,
               "robot_speed_mps":.2,"robot_command_limit_mps":.2,
-              "robot_hardware_max_speed_mps":.26,"robot_commissioned_speed_mps":.1,
-              "simulator_speed_override":args.backend == "gazebo",
+              # These provenance fields distinguish simulated limits from
+              # the separate, uncommissioned onboard safety cap.
+              **training_speed_provenance(args.backend),
               "robot_yaw_limit_radps":1.82 if args.backend == "arena_flatland" else .5,
               "simulator_backend":args.backend, "room_area_m2":args.room_area_m2,
               "training_image_id":os.environ.get("SARL_TRAINING_IMAGE_ID"),
@@ -376,6 +378,7 @@ def main():
                        "room_area_m2": args.room_area_m2, "human_count": 5,
                        "human_radius_m": .3, "human_speed": args.human_speed,
                        "robot_speed_mps": .2, "robot_command_limit_mps": .2,
+                       **training_speed_provenance(args.backend),
                        "robot_radius_m": cfg.robot.radius,
                        "static_obstacle_observation":"nearest non-person scan return per 36 sectors; 3cm proxy expanded by robot footprint",
                        "static_obstacle_case_frequency":"one in four, alternating rectangle orientation",

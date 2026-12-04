@@ -144,7 +144,7 @@ for method in ('optimize_epoch','optimize_batch'):
   except RuntimeError as exc:
    assert failure!='none' and ('gradient' if failure=='gradient' else 'parameter') in str(exc)
 print('PASS finite, non-finite gradient, and corrupt parameter checks in both optimization paths')
-from waffle_pi.profile import _apply_native_simulator_speed_cap
+from waffle_pi.profile import _apply_native_simulator_speed_cap, training_speed_provenance
 for backend,override,expected in [('gazebo',True,.2),('gazebo',False,.1),('flatland',False,.2)]:
  args=N(waffle_speed=.2,waffle_simulation_speed_override=override,waffle_gazebo=backend=='gazebo')
  actual=_apply_native_simulator_speed_cap(args,backend=='flatland',.1)
@@ -155,6 +155,14 @@ except ValueError as exc:
  assert 'restricted to Gazebo or Arena Flatland' in str(exc)
 else: raise AssertionError('simulator-only speed override accepted outside a supported simulator')
 print('PASS Gazebo SARL 0.2 m/s simulation override and retained 0.1 m/s hardware cap')
+for backend,override in [('gazebo',True),('arena_flatland',False)]:
+ provenance=training_speed_provenance(backend)
+ assert provenance['simulator_speed_override'] is override
+ assert provenance['simulation_bypasses_onboard_speed_cap'] is True
+ assert provenance['robot_onboard_software_safety_cap_mps']==.1
+ assert provenance['robot_hardware_speed_physically_verified'] is False
+ assert 'not a hardware commissioning result' in provenance['robot_speed_cap_provenance']
+print('PASS backend speed provenance distinguishes 0.2 m/s simulation cap from unverified 0.1 m/s onboard software cap')
 model=Path(__file__).resolve().parents[1]/'gazebo_sim/models/turtlebot3_waffle_pi/model.sdf'
 identity=source_digest(model)
 assert len(identity)==64

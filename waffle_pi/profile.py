@@ -13,6 +13,24 @@ def _apply_native_simulator_speed_cap(args, arena_flatland, commissioned_speed):
     return args.waffle_speed
 
 
+def training_speed_provenance(backend):
+    """Report simulation limits without presenting them as measured hardware."""
+    if backend not in ('gazebo', 'arena_flatland'):
+        raise ValueError('Unsupported Waffle training backend')
+    return {
+        'robot_nominal_hardware_max_speed_mps': .26,
+        'robot_onboard_software_safety_cap_mps': .10,
+        'robot_hardware_speed_physically_verified': False,
+        # Gazebo needs an explicit CLI override; Arena's branch directly
+        # retains the requested simulation cap. Both exceed the separate
+        # conservative onboard commissioning cap.
+        'simulator_speed_override': backend == 'gazebo',
+        'simulation_bypasses_onboard_speed_cap': True,
+        'robot_speed_cap_provenance': (
+            'requested simulator experiment cap; not a hardware commissioning result'),
+    }
+
+
 def configure(config, args):
     if args.env_name != 'CrowdSimPredRealGST-v0' or not args.sort_humans:
         raise ValueError("Waffle profile requires GST and sorted observations")
