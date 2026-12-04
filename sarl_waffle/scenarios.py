@@ -44,6 +44,7 @@ class PaperScenarios:
         # training seed a reproducible, distinct starting point in the paper
         # training-case sequence.
         self.env.case_counter['train'] = (int(seed) * 100000) % self.env.case_size['train']
+        self.last_case_id = None
         robot = Robot(config, "robot")
         robot.set_policy(SimpleNamespace(multiagent_training=True, kinematics="unicycle",
                                          time_step=float(time_step)))
@@ -117,7 +118,8 @@ class PaperScenarios:
             np.random.set_state(random_state)
         robot = self.env.robot
         case_id = (self.env.case_counter[phase] - 1) % self.env.case_size[phase]
-        return dict(id="paper-" + phase + "-" + str(case_id),
+        self.last_case_id = "paper-" + phase + "-" + str(case_id)
+        return dict(id=self.last_case_id,
                     split="validation" if phase == "val" else phase,
                     robot_start=[float(robot.px),float(robot.py),float(robot.theta)],
                     robot_goal=[float(robot.gx),float(robot.gy)], rectangles_m=[],

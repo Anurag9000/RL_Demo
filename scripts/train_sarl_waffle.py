@@ -144,19 +144,28 @@ def policy_for(cfg, device):
     return policy
 
 
-def evaluate(env, robot, policy, episodes):
-    policy.set_phase("val")
+def evaluate(env, robot, policy, episodes, phase="val"):
+    if phase not in ("val", "test") or episodes <= 0:
+        raise ValueError("evaluation requires val/test phase and a positive episode count")
+    policy.set_phase(phase)
     robot.set_policy(policy)
     success = collision = 0
+    scenario_ids = []
     for _ in range(episodes):
-        state, done = env.reset("val"), False
+        state, done = env.reset(phase), False
+        case_id = getattr(env.scenarios, "last_case_id", None)
+        if case_id is not None:
+            scenario_ids.append(case_id)
         while not done:
             state, _, done, info = env.step(robot.act(state))
         success += isinstance(info, ReachGoal)
         collision += isinstance(info, Collision)
-    return {"episodes": episodes, "successes": success, "collisions": collision,
+    if scenario_ids and (len(scenario_ids) != episodes or len(set(scenario_ids)) != episodes):
+        raise RuntimeError("evaluation phase repeated a scenario ID within one evaluation pass")
+    return {"phase": phase, "episodes": episodes, "successes": success, "collisions": collision,
             "timeouts": episodes - success - collision,
-            "success_rate": success/episodes, "collision_rate": collision/episodes}
+            "success_rate": success/episodes, "collision_rate": collision/episodes,
+            "scenario_ids": scenario_ids}
 
 
 def save(path, value):
@@ -190,6 +199,17 @@ def write_validation_record(path, record):
     with tmp.open("w") as stream:
         for index in sorted(records):
             stream.write(json.dumps(records[index], sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(tmp, path)
+
+
+def write_json_atomic(path, value):
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(tmp, path)
@@ -428,8 +448,20 @@ def main():
             if episode%1000==0:
                 save_recovery('reinforcement_learning', episode, streak)
         save(output / "converged_model.pt",policy.model.state_dict())
+        heldout = evaluate(env, robot, policy, 500, phase="test")
+        heldout["seed"] = args.seed
+        heldout["training_backend"] = args.backend
+        heldout["training_room_area_m2"] = args.room_area_m2
+        heldout["training_human_speed_mps"] = args.human_speed
+        heldout["training_episode_limit_s"] = args.episode_limit
+        write_json_atomic(output / "heldout_test.json", heldout)
+        manifest["heldout_test_status"] = "completed"
+        manifest["heldout_test_episodes"] = heldout["episodes"]
+        manifest["heldout_test_successes"] = heldout["successes"]
+        manifest["heldout_test_collisions"] = heldout["collisions"]
+        manifest["heldout_test_timeouts"] = heldout["timeouts"]
         manifest["status"]="validation_target_reached"
-        (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+        write_json_atomic(output / "manifest.json", manifest)
     finally:
         env.close()
 

@@ -121,5 +121,23 @@ with tempfile.TemporaryDirectory() as directory:
   metrics=[json.loads(line) for line in (output/'validation.jsonl').read_text().splitlines()]
   assert boundary['last_validation_episode']==1000 and boundary['streak']==2
   assert [row['episode'] for row in metrics]==[0,1000]
+  final_state=train.capture_checkpoint('reinforcement_learning',1001,3,
+      policy.model,optimizer,target,replay,env.scenarios,env.world,
+      last_validation_episode=1000,
+      last_validation_record={'episode':1000,'successes':100})
+  final_state['config']=boundary['config']; torch.save(final_state,output/'recovery.pt')
+  def heldout_evaluation(fake_env,fake_robot,fake_policy,episodes,phase='val'):
+   assert episodes==500 and phase=='test'
+   ids=['paper-test-'+str(i) for i in range(episodes)]
+   return {'phase':phase,'episodes':episodes,'successes':90,'collisions':10,
+           'timeouts':400,'success_rate':.18,'collision_rate':.02,'scenario_ids':ids}
+  with patch.object(train,'evaluate',side_effect=heldout_evaluation), patch.object(sys,'argv',argv+['--resume']):
+   train.main()
+  heldout=json.loads((output/'heldout_test.json').read_text())
+  assert heldout['phase']=='test' and heldout['episodes']==500
+  assert len(heldout['scenario_ids'])==500 and len(set(heldout['scenario_ids']))==500
+  assert heldout['seed']==457 and heldout['training_room_area_m2']==5.
+  assert json.loads((output/'manifest.json').read_text())['heldout_test_status']=='completed'
 print('PASS trainer interruption, resume, replay/counter continuity and config rejection')
 print('PASS RL boundary restores target, optimizer, counters and distinct validation progress')
+print('PASS converged checkpoint runs and records a disjoint 500-case held-out test')
