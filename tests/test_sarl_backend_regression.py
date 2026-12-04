@@ -42,7 +42,7 @@ collector=N(_subgoal=N(x=1.,y=0.)); requested=N(x=2.5,y=-1.5,theta=0.); set_sarl
 assert collector._subgoal is requested and (collector._subgoal.x,collector._subgoal.y)==(2.5,-1.5)
 print('PASS Flatland SARL retains final episode goal over planner subgoals')
 for outcome,expected in [(2,Collision),(1,ReachGoal),(0,Timeout)]:
- e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3),robot=N(sensor_range=3.5)); e._crowd_velocities=lambda:[]; frame={'angle_min':0.,'angle_step':math.pi/180.,'min':.12,'max':3.5}; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker(),scan=(np.full(360,2.,dtype=np.float32),frame),state={'odom':np.asarray([0.,0.,0.])},laser_offset=lambda:(0.,0.,0.));
+ e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3),robot=N(sensor_range=3.5,radius=.25)); e._crowd_velocities=lambda:[]; frame={'angle_min':0.,'angle_step':math.pi/180.,'min':.12,'max':3.5}; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker(),scan=(np.full(360,2.,dtype=np.float32),frame),state={'odom':np.asarray([0.,0.,0.])},laser_offset=lambda:(0.,0.,0.));
  _,_,done,info=e.step(N(v=0.,r=0.)); assert done and isinstance(info,expected)
 print('PASS gazebo final-step collision, goal and timeout priority')
 from sarl_waffle.scenarios import PaperScenarios
