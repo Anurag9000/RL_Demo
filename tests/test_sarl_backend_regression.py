@@ -4,7 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace as N
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'third_party/sarl'))
-from sarl_waffle.arena_flatland_env import PaperArenaFlatland, set_physical_collision_radius
+from sarl_waffle.arena_flatland_env import (PaperArenaFlatland, set_physical_collision_radius,
+    classify_initial_terminal)
 from sarl_waffle.arena_flatland_env import validate_flatland_sensor_timing
 from sarl_waffle.gazebo_env import PaperGazebo
 from crowd_sim.envs.utils.info import Collision, ReachGoal, Timeout
@@ -30,6 +31,12 @@ arena_reward=N(robot_radius=.283,safe_dist=.433)
 set_physical_collision_radius(N(reward_calculator=arena_reward),.208)
 assert arena_reward.robot_radius==.208 and arena_reward.safe_dist==.433
 print('PASS Flatland physical collision radius retains Arena safety-distance shaping')
+pose=N(x=0.,y=0.); goal=N(x=.1,y=0.)
+assert isinstance(classify_initial_terminal([.207],pose,goal,.208,.208),Collision)
+assert isinstance(classify_initial_terminal([.2081],pose,goal,.208,.208),ReachGoal)
+assert classify_initial_terminal([.2081],pose,N(x=.208,y=0.),.208,.208) is None
+assert isinstance(classify_initial_terminal([.1],pose,goal,.208,.208),Collision)
+print('PASS Flatland reset terminal classification: physical scan threshold, strict SARL goal radius, collision priority')
 from sarl_waffle.arena_flatland_env import set_sarl_final_goal
 collector=N(_subgoal=N(x=1.,y=0.)); requested=N(x=2.5,y=-1.5,theta=0.); set_sarl_final_goal(collector,requested)
 assert collector._subgoal is requested and (collector._subgoal.x,collector._subgoal.y)==(2.5,-1.5)

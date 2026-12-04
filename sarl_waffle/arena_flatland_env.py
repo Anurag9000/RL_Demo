@@ -47,6 +47,24 @@ def set_physical_collision_radius(env, radius):
     env.reward_calculator.robot_radius = float(radius)
 
 
+def classify_initial_terminal(scan_ranges, robot_pose, goal_pose,
+                              collision_radius, goal_radius):
+    """Mirror Arena/SARL terminal thresholds before the first policy action.
+
+    Arena's reward rule uses the nearest processed scan return for collision;
+    SARL uses center distance < robot radius for goal arrival. Collision takes
+    precedence when both predicates hold, matching CrowdSim's step ordering.
+    """
+    ranges = np.asarray(scan_ranges, dtype=np.float64)
+    if ranges.size and np.min(ranges) <= float(collision_radius):
+        return Collision()
+    distance = math.hypot(float(goal_pose.x) - float(robot_pose.x),
+                          float(goal_pose.y) - float(robot_pose.y))
+    if distance < float(goal_radius):
+        return ReachGoal()
+    return None
+
+
 def validate_flatland_sensor_timing(scan_stamp, odom_stamp, sim_time,
                                     sync_slop=0.05, max_scan_age=0.20):
     """Reject stale or mismatched scan/odometry pairs using ROS sim time.
@@ -139,7 +157,7 @@ class PaperArenaFlatland:
             from unittest.mock import patch
             with patch.object(RobotManager, "_spawn_robot", lambda _self, _path: None):
                 self.env = FlatlandEnv(
-                    "", "rule_00", False, goal_radius=0.25,
+                    "", "rule_00", False, goal_radius=self.cfg.robot.radius,
                     max_steps_per_episode=max_steps, train_mode=True,
                     task_mode="scenario", PATHS=paths, curr_stage=0,
                 )
@@ -154,6 +172,9 @@ class PaperArenaFlatland:
         # 7.5 cm. Keep its safe-distance shaping margin, but only end a SARL
         # episode for collision at the physical Waffle Pi footprint radius.
         set_physical_collision_radius(self.env, self.cfg.robot.radius)
+        # Keep Arena's reward terminal predicate aligned with SARL's
+        # reach_destination threshold, which is the robot footprint radius.
+        self.env.reward_calculator.goal_radius = float(self.cfg.robot.radius)
         # Arena's internal synchronizer discards the twist returned alongside
         # the paired odometry pose. Retain it when that same message is read.
         retain_synchronized_twist(self.env.observation_collector)
@@ -420,14 +441,38 @@ class PaperArenaFlatland:
         # stale after reset-time world stepping. SARL always requires the
         # newest pair, including for the initial observation.
         self.env.observation_collector._first_sync_obs = False
-        self.env.reset()
+        # FlatlandEnv.reset() calls get_observations(), which normally advances
+        # the world by a full policy interval. Do not move freshly spawned
+        # pedestrians for 0.5 s before SARL's first action. _reset_episode's
+        # short 0.1 s spawn-settling interval remains part of simulator reset.
+        collector = self.env.observation_collector
+        from unittest.mock import patch
+        with patch.object(collector, "call_service_takeSimStep",
+                          lambda *_args, **_kwargs: None):
+            self.env.reset()
         # The plan manager can publish an intermediate navigation subgoal for
         # long routes. SARL's goal feature and terminal reward must use the
         # requested endpoint, so restore it after each planner callback.
         set_sarl_final_goal(self.env.observation_collector, self._goal_pose)
-        return self._observe()
+        state = self._observe()
+        self._initial_outcome = classify_initial_terminal(
+            self.env.observation_collector._scan.ranges,
+            self.env.observation_collector._robot_pose,
+            self._goal_pose,
+            self.cfg.robot.radius,
+            self.cfg.robot.radius,
+        )
+        return state
 
     def step(self, action):
+        # A terminal state can already exist at the first valid reset
+        # observation (for example, a spawn overlap). Emit that outcome before
+        # publishing a policy command or advancing physics.
+        initial_outcome = getattr(self, "_initial_outcome", None)
+        if initial_outcome is not None:
+            self._initial_outcome = None
+            reward = -0.25 if isinstance(initial_outcome, Collision) else 1.0
+            return self.current, reward, True, initial_outcome
         if self.global_time >= self.time_limit:
             return self.current, 0.0, True, Timeout()
         v, w = float(action.v), float(action.r) / self.time_step
