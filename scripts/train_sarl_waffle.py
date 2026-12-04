@@ -373,7 +373,12 @@ def main():
               "scenarios":"five circle-crossing humans; 3/4 standard cases and 1/4 deterministic central static-block cases; compact-room angular noise disabled",
               "heldout_test_bank_count":2,"heldout_test_episodes_per_bank":500,
               "heldout_test_episodes":1000,
-              "probe_steps":args.probe_steps,"status":"starting"}
+              "probe_steps":args.probe_steps,
+              "probe_steps_requested":args.probe_steps,
+              "probe_steps_completed":None,
+              "probe_simulated_duration_s":None,
+              "probe_terminal_outcome":"not_run",
+              "status":"starting"}
     config_identity = {"seed": args.seed, "backend": args.backend, "episode_limit": args.episode_limit,
                        "room_area_m2": args.room_area_m2, "human_count": 5,
                        "human_radius_m": .3, "human_speed": args.human_speed,
@@ -474,6 +479,18 @@ def main():
                       "tracked_states",[(h.px,h.py,h.vx,h.vy) for h in state.human_states],
                       "sensor",getattr(env,"last_sensor_summary",{}),flush=True)
                 if done: break
+            manifest["probe_steps_completed"] = len(observed)
+            manifest["probe_simulated_duration_s"] = float(env.global_time)
+            if isinstance(info, Collision):
+                manifest["probe_terminal_outcome"] = "collision"
+            elif isinstance(info, ReachGoal):
+                manifest["probe_terminal_outcome"] = "reach_goal"
+            elif isinstance(info, Timeout):
+                manifest["probe_terminal_outcome"] = "timeout"
+            elif done:
+                manifest["probe_terminal_outcome"] = type(info).__name__
+            else:
+                manifest["probe_terminal_outcome"] = "not_terminal"
             policy.set_phase("val");robot.set_policy(policy);policy.set_env(env)
             action=robot.act(state)
             print("probe SARL action",action,flush=True)
