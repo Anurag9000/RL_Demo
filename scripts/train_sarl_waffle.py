@@ -26,7 +26,7 @@ from crowd_nav.utils.explorer import Explorer
 from crowd_nav.utils.memory import ReplayMemory
 from crowd_nav.utils.trainer import Trainer
 from waffle_pi.profile import training_speed_provenance
-from crowd_sim.envs.utils.info import ReachGoal, Collision
+from crowd_sim.envs.utils.info import ReachGoal, Collision, Timeout
 from sarl_waffle.expert import WaffleORCA
 from sarl_waffle.flatland_expert import FlatlandScriptedCrowdExpert
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
@@ -47,6 +47,19 @@ class RobotProxy:
 
     def act(self, state):
         return self.policy.predict(state)
+
+
+def probe_terminal_outcome(info, done):
+    """Return a stable manifest label for a probe's last SARL transition."""
+    if isinstance(info, Collision):
+        return "collision"
+    if isinstance(info, ReachGoal):
+        return "reach_goal"
+    if isinstance(info, Timeout):
+        return "timeout"
+    if done:
+        return type(info).__name__
+    return "not_terminal"
 
 
 def environment(run_root, output, seed, device, episode_limit=120, human_speed=1.,
@@ -481,16 +494,7 @@ def main():
                 if done: break
             manifest["probe_steps_completed"] = len(observed)
             manifest["probe_simulated_duration_s"] = float(env.global_time)
-            if isinstance(info, Collision):
-                manifest["probe_terminal_outcome"] = "collision"
-            elif isinstance(info, ReachGoal):
-                manifest["probe_terminal_outcome"] = "reach_goal"
-            elif isinstance(info, Timeout):
-                manifest["probe_terminal_outcome"] = "timeout"
-            elif done:
-                manifest["probe_terminal_outcome"] = type(info).__name__
-            else:
-                manifest["probe_terminal_outcome"] = "not_terminal"
+            manifest["probe_terminal_outcome"] = probe_terminal_outcome(info, done)
             policy.set_phase("val");robot.set_policy(policy);policy.set_env(env)
             action=robot.act(state)
             print("probe SARL action",action,flush=True)
