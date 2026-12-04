@@ -22,6 +22,7 @@ for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,
  e._goal_pose=N(x=0.,y=4.,theta=0.)
  e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_paired_odom_stamp=1.,_subgoal=N(x=99.,y=99.)))
  e.rospy=N(Time=N(now=lambda:N(to_sec=lambda:1.)))
+ e.sensor_sync_slop_s=.05; e.sensor_max_age_s=.20
  s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2,0.),atol=1e-6)
 print('PASS flatland detection transform and world-frame velocity')
 arena_reward=N(robot_radius=.283,safe_dist=.433)
