@@ -32,7 +32,7 @@ from waffle_pi.profile import training_speed_provenance
 from crowd_sim.envs.utils.info import ReachGoal, Collision, Timeout
 from sarl_waffle.expert import WaffleORCA
 from sarl_waffle.flatland_expert import FlatlandScriptedCrowdExpert
-from sarl_waffle.arena_flatland_env import PaperArenaFlatland
+from sarl_waffle.arena_flatland_env import ARENA_PHYSICS_STEP_S, PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
 from sarl_waffle.checkpoint import (capture as capture_checkpoint, restore as restore_checkpoint,
@@ -494,14 +494,16 @@ def _run_training(args, root, output):
               "circle_crossing_goal_distance_m":args.room_area_m2 ** .5 - 2. * max(
                   .3, .208 if args.backend == "arena_flatland" else .25) - .08,
               "robot_radius_m":.208 if args.backend == "arena_flatland" else .25,
-              "arena_physics_step_s":.01 if args.backend == "arena_flatland" else None,
+              "arena_physics_step_s":ARENA_PHYSICS_STEP_S if args.backend == "arena_flatland" else None,
               "policy_action_interval_s":args.time_step,
               "human_motion_model":"Arena Flatland Tween2 scripted routes" if args.backend == "arena_flatland" else "Gazebo ORCA",
               "episode_limit_reason":"explicit cross-product episode limit; termination is evaluated in simulated seconds",
               "safety_gate":("not implemented by arena_flatland" if args.backend == "arena_flatland"
                              else "disabled in simulator" if args.disable_gate else "enabled"),
               "observation":"odom, DR-SPAAM tracks, and 36-sector scan-derived static proxies",
-              "lookahead":"tracked constant velocity; static scan proxies are stationary",
+              "lookahead":"swept ideal-unicycle clearance over policy interval; observed actors use constant velocity and static scan proxies remain stationary",
+              "lookahead_sample_dt_s":(ARENA_PHYSICS_STEP_S if args.backend == "arena_flatland"
+                                       else cfg.fidelity["gazebo"].get("gate_dt", .05)),
               "action":"differential drive",
               "scenarios":"five circle-crossing humans; 3/4 standard cases and 1/4 deterministic central static-block cases; compact-room angular noise disabled",
               "heldout_test_bank_count":2,"heldout_test_episodes_per_bank":500,

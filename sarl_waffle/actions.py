@@ -1,6 +1,7 @@
 """Differential-drive commands and their ideal one-step prediction."""
 import math
 import numpy as np
+from sarl_waffle.motion import predict_pose
 
 
 def candidate_twists(max_linear, max_angular, speed_samples=5, rotation_samples=16):
@@ -22,13 +23,3 @@ def twist_to_latent(v, w, max_linear, max_angular):
         raise ValueError("command exceeds Waffle limits")
     cap = 1 - 1e-6
     return (math.atanh(min(v / max_linear, cap)), math.atanh(max(-cap, min(w / max_angular, cap))))
-
-
-def predict_pose(x, y, theta, v, w, dt):
-    """Integrate an ideal constant differential-drive twist over dt."""
-    if not all(math.isfinite(a) for a in (x, y, theta, v, w, dt)) or dt <= 0:
-        raise ValueError("invalid pose, command or timestep")
-    end = theta + w * dt
-    if abs(w) < 1e-10:
-        return x + v * dt * math.cos(theta), y + v * dt * math.sin(theta), end
-    return x + v / w * (math.sin(end) - math.sin(theta)), y - v / w * (math.cos(end) - math.cos(theta)), end

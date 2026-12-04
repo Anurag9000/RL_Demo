@@ -5,7 +5,8 @@ from crowd_sim.envs.utils.action import ActionXY
 from crowd_sim.envs.utils.state import FullState, ObservableState, JointState
 from crowd_sim.envs.utils.info import Collision, Danger, Nothing, ReachGoal, Timeout
 from gazebo_sim.vector_env import PerWorld
-from sarl_waffle.actions import predict_pose, twist_to_latent
+from sarl_waffle.actions import twist_to_latent
+from sarl_waffle.lookahead import sarl_swept_reward, swept_observed_clearance
 from sarl_waffle.observation import joint_state
 
 
@@ -21,62 +22,6 @@ def policy_visible_clearance(metrics):
     if math.isnan(human) or math.isnan(static):
         raise ValueError("Gazebo returned a NaN policy-visible clearance")
     return min(human, static)
-
-
-def swept_observed_clearance(own, action, humans, time_step, sample_dt):
-    """Minimum synchronized surface clearance along a SARL candidate action.
-
-    Gazebo checks swept motion at ``gate_dt`` substeps, whereas upstream SARL's
-    default lookahead checks only the action endpoint. Sampling the ideal
-    unicycle arc at that same interval prevents a candidate from looking safe
-    merely because a pedestrian or scan-derived static proxy was crossed and
-    left again before the endpoint. This uses only actors already present in
-    SARL's observable state; it does not expose Gazebo truth to the policy.
-    """
-    if time_step <= 0 or sample_dt <= 0:
-        raise ValueError("lookahead and sample intervals must be positive")
-    intervals = max(1, int(math.ceil(time_step / sample_dt)))
-    w = float(action.r) / float(time_step)
-    robot_path = [(float(own.px), float(own.py))]
-    for index in range(1, intervals + 1):
-        t = time_step * index / intervals
-        x, y, _ = predict_pose(own.px, own.py, own.theta, action.v, w, t)
-        robot_path.append((x, y))
-    min_clearance = math.inf
-    for human in humans:
-        for index in range(1, intervals + 1):
-            t0 = time_step * (index - 1) / intervals
-            t1 = time_step * index / intervals
-            rx0, ry0 = robot_path[index - 1]
-            rx1, ry1 = robot_path[index]
-            hx0 = float(human.px) + float(human.vx) * t0
-            hy0 = float(human.py) + float(human.vy) * t0
-            hx1 = float(human.px) + float(human.vx) * t1
-            hy1 = float(human.py) + float(human.vy) * t1
-            start_x, start_y = rx0 - hx0, ry0 - hy0
-            end_x, end_y = rx1 - hx1, ry1 - hy1
-            dx, dy = end_x - start_x, end_y - start_y
-            denom = dx * dx + dy * dy
-            fraction = 0. if denom == 0 else max(0., min(1.,
-                -(start_x * dx + start_y * dy) / denom))
-            center_distance = math.hypot(start_x + fraction * dx,
-                                         start_y + fraction * dy)
-            min_clearance = min(min_clearance,
-                                center_distance - float(own.radius) - float(human.radius))
-    return min_clearance
-
-
-def sarl_swept_reward(policy, reward_config, own, min_clearance):
-    """Keep SARL's collision/goal/discomfort ordering with swept clearance."""
-    if min_clearance < 0:
-        return reward_config.getfloat("reward", "collision_penalty")
-    if math.hypot(own.px - own.gx, own.py - own.gy) < own.radius:
-        return reward_config.getfloat("reward", "success_reward")
-    discomfort = reward_config.getfloat("reward", "discomfort_dist")
-    if min_clearance < discomfort:
-        factor = reward_config.getfloat("reward", "discomfort_penalty_factor")
-        return (min_clearance - discomfort) * factor * policy.time_step
-    return 0.
 
 
 class RobotProxy:

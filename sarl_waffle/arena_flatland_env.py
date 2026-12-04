@@ -19,9 +19,13 @@ from crowd_sim.envs.utils.action import ActionXY
 from crowd_sim.envs.utils.info import Collision, Danger, Nothing, ReachGoal, Timeout
 from crowd_sim.envs.utils.state import FullState, JointState, ObservableState
 from sarl_waffle.observation import joint_state
+from sarl_waffle.lookahead import sarl_swept_reward, swept_observed_clearance
 from waffle_pi.detector_engine import DetectorEngine
 from waffle_pi.scan_geometry import ScanGeometry
 from waffle_pi.tracking import Tracker
+
+
+ARENA_PHYSICS_STEP_S = 0.01
 
 
 def retain_synchronized_twist(collector):
@@ -70,7 +74,7 @@ def require_successful_step_service(collector):
     collector.call_service_takeSimStep = call_service_checked
 
 
-def settle_reset_world(collector, ticks=10, step_s=0.01):
+def settle_reset_world(collector, ticks=10, step_s=ARENA_PHYSICS_STEP_S):
     """Advance the freshly spawned Arena scene only through checked steps."""
     for _ in range(ticks):
         collector.call_service_takeSimStep(step_s)
@@ -166,6 +170,7 @@ class PaperArenaFlatland:
         self.scenarios = scenarios
         self.time_limit = float(config.env.time_limit)
         self.time_step = float(config.env.time_step)
+        self.physics_step_s = ARENA_PHYSICS_STEP_S
         self.sensor_sync_slop_s = 0.05  # pinned Arena ObservationCollector setting
         self.sensor_max_age_s = 0.20   # two 10 Hz LDS periods
         self.global_time = 0.0
@@ -646,7 +651,10 @@ class PaperArenaFlatland:
         policy = self.robot.policy
         own = policy.propagate(self.current.self_state, action)
         humans = [policy.propagate(h, ActionXY(h.vx, h.vy)) for h in self.current.human_states]
-        reward = policy.compute_reward(own, humans)
+        clearance = swept_observed_clearance(
+            self.current.self_state, action, self.current.human_states,
+            self.time_step, self.physics_step_s)
+        reward = sarl_swept_reward(policy, self.scenarios.env.config, own, clearance)
         return humans, reward, False, Nothing()
 
     def close(self):

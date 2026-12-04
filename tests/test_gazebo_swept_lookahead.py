@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party/sarl"))
 sys.path.insert(0, str(ROOT))
 
-from sarl_waffle.gazebo_env import sarl_swept_reward, swept_observed_clearance
+from sarl_waffle.lookahead import sarl_swept_reward, swept_observed_clearance
 
 
 class RewardConfig:
