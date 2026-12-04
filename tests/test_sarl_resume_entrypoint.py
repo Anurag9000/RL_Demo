@@ -1,6 +1,7 @@
 """Exercise trainer recovery wiring with a deterministic fake environment."""
 import json
 import copy
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -27,6 +28,8 @@ class FakeRobot:
  def set_policy(self,p): self.policy=p
 class FakeExplorer:
  stop=50
+ interrupt_next=False
+ interrupt_handler=None
  def __init__(self,env,robot,device,memory,gamma,target_policy):
   self.env=env;self.memory=memory;self.target_model=None
  def update_target_model(self,model): self.target_model=copy.deepcopy(model)
@@ -36,6 +39,9 @@ class FakeExplorer:
   self.env.scenarios.env.case_counter['train']+=1
   self.env.world.episode+=1
   self.memory.push((torch.tensor([float(index)]),torch.tensor([1.])))
+  if FakeExplorer.interrupt_next:
+   FakeExplorer.interrupt_next=False
+   FakeExplorer.interrupt_handler(signal.SIGINT,None)
   return {'episodes':1,'successes':1,'collisions':0,'timeouts':0,'stored_episodes':1,'stored_transitions':1}
 
 def fake_environment(*args,**kwargs):
@@ -89,6 +95,10 @@ with tempfile.TemporaryDirectory() as directory:
                                 last_validation_episode=0,
                                 last_validation_record={'episode':0,'successes':100})
   state['config']=saved['config']; torch.save(state,output/'recovery.pt')
+  train.append_training_outcome(output/'training_outcomes.jsonl',
+      {'stage':'reinforcement_learning','episode':1001,'replay_size':3,
+       'episodes':1,'successes':0,'collisions':1,'timeouts':0,
+       'stored_episodes':1,'stored_transitions':1})
   FakeExplorer.stop=101
   # A deterministic optimizer step; target must update on episode 1000.
   def fake_batch(trainer,batches):
@@ -100,6 +110,10 @@ with tempfile.TemporaryDirectory() as directory:
   boundary=torch.load(output/'recovery.pt',map_location='cpu',weights_only=False)
   assert boundary['stage']=='reinforcement_learning' and boundary['episode']==1000 and boundary['streak']==1
   assert boundary['case_counter']['train']==101 and len(boundary['memory'])==2
+  assert len(boundary['optimizer']['state'])==2
+  assert boundary['config']['training_schedule']['validation_episodes']==100
+  assert [json.loads(line)['episode'] for line in (output/'training_outcomes.jsonl').read_text().splitlines()
+          if json.loads(line)['stage']=='reinforcement_learning']==[1000]
   assert all(torch.equal(boundary['model'][key],boundary['target_model'][key]) for key in boundary['model'])
   good_metrics={'episodes':100,'successes':100,'collisions':0,'timeouts':0,'success_rate':1.,'collision_rate':0.}
   with patch.object(train,'evaluate',return_value=good_metrics), patch.object(sys,'argv',argv+['--resume']):
@@ -138,6 +152,25 @@ with tempfile.TemporaryDirectory() as directory:
   assert len(heldout['scenario_ids'])==500 and len(set(heldout['scenario_ids']))==500
   assert heldout['seed']==457 and heldout['training_room_area_m2']==5.
   assert json.loads((output/'manifest.json').read_text())['heldout_test_status']=='completed'
+ # SIGINT is handled cooperatively: complete the current episode, persist that
+ # boundary, and return a resumable run instead of terminating in the rollout.
+ signal_output=root/'experiments'/'signal-test'
+ signal_argv=['train_sarl','--run-root',str(root),'--output',str(signal_output),
+              '--device','cpu','--backend','gazebo']
+ FakeExplorer.stop=1; FakeExplorer.interrupt_next=True
+ handlers={}
+ def fake_signal(signum, handler):
+  if callable(handler): FakeExplorer.interrupt_handler=handler
+  return signal.SIG_DFL
+ with patch.object(train,'environment',fake_environment), patch.object(train,'policy_for',lambda *args:FakePolicy()), \
+      patch.object(train,'WaffleORCA',lambda *args:object()), patch.object(train,'Explorer',FakeExplorer), \
+      patch.object(train.signal,'signal',side_effect=fake_signal), patch.object(sys,'argv',signal_argv):
+  train.main()
+ boundary=torch.load(signal_output/'recovery.pt',map_location='cpu',weights_only=False)
+ assert boundary['stage']=='imitation_data' and boundary['episode']==1
+ assert boundary['case_counter']['train']==1 and len(boundary['memory'])==1
+ assert json.loads((signal_output/'manifest.json').read_text())['status']=='interrupted_resumable'
 print('PASS trainer interruption, resume, replay/counter continuity and config rejection')
 print('PASS RL boundary restores target, optimizer, counters and distinct validation progress')
 print('PASS converged checkpoint runs and records a disjoint 500-case held-out test')
+print('PASS SIGINT waits for an episode boundary and saves resumable state')

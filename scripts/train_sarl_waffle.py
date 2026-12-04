@@ -171,7 +171,64 @@ def evaluate(env, robot, policy, episodes, phase="val"):
 def save(path, value):
     tmp = path.with_suffix(path.suffix + ".tmp")
     torch.save(value, tmp)
+    with tmp.open("rb") as stream:
+        os.fsync(stream.fileno())
     os.replace(tmp, path)
+    directory_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def reconcile_training_outcomes(path, stage, completed_episodes):
+    """Drop log rows from episodes rolled back to the last durable checkpoint."""
+    path = Path(path)
+    if not path.exists():
+        return
+    if stage not in ("imitation_data", "reinforcement_learning") or completed_episodes < 0:
+        raise ValueError("invalid checkpoint boundary for training log reconciliation")
+    rows = {}
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        row_stage, episode = row.get("stage"), row.get("episode")
+        if row_stage not in ("imitation", "reinforcement_learning") or not isinstance(episode, int) or episode < 1:
+            raise ValueError("training outcome log contains an invalid row")
+        key = (row_stage, episode)
+        if key in rows and rows[key] != row:
+            raise ValueError("training outcome log contains conflicting duplicate episodes")
+        rows[key] = row
+    retained = []
+    for (row_stage, episode), row in rows.items():
+        if row_stage == "imitation":
+            keep = stage == "reinforcement_learning" or episode <= completed_episodes
+        else:
+            keep = stage == "reinforcement_learning" and episode <= completed_episodes
+        if keep:
+            retained.append(row)
+    retained.sort(key=lambda row: (0 if row["stage"] == "imitation" else 1, row["episode"]))
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w") as stream:
+        for row in retained:
+            stream.write(json.dumps(row, sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(tmp, path)
+    directory_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def append_training_outcome(path, row):
+    path = Path(path)
+    with path.open("a") as stream:
+        stream.write(json.dumps(row, sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def write_validation_record(path, record):
@@ -296,6 +353,27 @@ def main():
                        "time_step": args.time_step,
                        "disable_gate": args.disable_gate,
                        "training_image_id": os.environ.get("SARL_TRAINING_IMAGE_ID")}
+    config_identity["training_schedule"] = {
+        "imitation_episodes": manifest["imitation_episodes"],
+        "imitation_epochs": manifest["imitation_epochs"],
+        "imitation_learning_rate": manifest["imitation_lr"],
+        "reinforcement_learning_rate": manifest["rl_lr"],
+        "batch_size": manifest["batch_size"],
+        "rl_batches_per_episode": manifest["rl_batches"],
+        "gamma": manifest["gamma"],
+        "epsilon_start": manifest["epsilon_start"],
+        "epsilon_end": manifest["epsilon_end"],
+        "epsilon_decay_episodes": manifest["epsilon_decay_episodes"],
+        "target_update_episodes": 50,
+        "checkpoint_interval_imitation_episodes": 50,
+        "checkpoint_interval_rl_episodes": 1000,
+        "validation_interval_episodes": 1000,
+        "validation_episodes": 100,
+        "validation_success_rate_min": .9,
+        "validation_collision_rate_max": .05,
+        "validation_streak_required": 3,
+        "heldout_test_episodes": 500,
+    }
     if args.backend == "gazebo":
         config_identity["gazebo_worker_image_id"] = os.environ.get("WAFFLE_GAZEBO_PODMAN_IMAGE")
     identity_files = {"detector_weights": root / "models/dr_spaam/ckpt_jrdb_ann_dr_spaam_e20.pth",
@@ -310,6 +388,8 @@ def main():
     identity_files['trainer'] = Path(__file__).resolve()
     identity_files['arguments'] = ROOT / 'arguments.py'
     identity_files['waffle_config'] = ROOT / 'crowd_nav/configs/config.py'
+    for source in (ROOT / 'third_party/sarl/crowd_nav/configs').glob('*.config'):
+        identity_files[str(source.relative_to(ROOT))] = source
     if args.backend == 'gazebo':
         identity_files['gazebo_worker'] = root / 'build/waffle_gazebo_worker_avoidance_v1'
         identity_files['gazebo_model'] = ROOT / 'gazebo_sim/models/turtlebot3_waffle_pi/model.sdf'
@@ -390,17 +470,36 @@ def main():
                                        last_validation_episode, last_validation_record)
             state['config'] = config_identity
             save(output / 'recovery.pt', state)
+        stop_requested = False
+        def request_checkpoint(signum, _frame):
+            nonlocal stop_requested
+            stop_requested = True
+            print("received signal", signum, "will checkpoint at next episode boundary", flush=True)
+        previous_handlers = {signum: signal.signal(signum, request_checkpoint)
+                             for signum in (signal.SIGINT, signal.SIGTERM)}
+        if resume_state is not None:
+            reconcile_training_outcomes(output / "training_outcomes.jsonl", stage, start_episode)
         robot.set_policy(expert)
         manifest["status"]=stage
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+        if stop_requested and stage == "reinforcement_learning":
+            save_recovery('reinforcement_learning', start_episode, streak)
+            manifest["status"] = "interrupted_resumable"
+            write_json_atomic(output / "manifest.json", manifest)
+            return
         for episode in range(start_episode if stage == 'imitation_data' else 3000, 3000):
             outcome=explorer.run_k_episodes(1,"train",update_memory=True,imitation_learning=True,episode=episode)
-            with (output / "training_outcomes.jsonl").open("a") as handle:
-                handle.write(json.dumps({"stage":"imitation", "episode":episode+1,
-                                         "replay_size":len(memory), **outcome})+"\n")
+            append_training_outcome(output / "training_outcomes.jsonl",
+                                    {"stage":"imitation", "episode":episode+1,
+                                     "replay_size":len(memory), **outcome})
             print("imitation",episode+1,"memory",len(memory),flush=True)
             if (episode+1)%50==0:
                 save_recovery('imitation_data', episode+1, 0)
+            if stop_requested:
+                save_recovery('imitation_data', episode+1, 0)
+                manifest["status"] = "interrupted_resumable"
+                write_json_atomic(output / "manifest.json", manifest)
+                return
         if not len(memory): raise RuntimeError("ORCA supplied no usable demonstration episodes")
         if stage == 'imitation_data':
             manifest["status"]="imitation_optimizing"
@@ -437,16 +536,25 @@ def main():
                 write_validation_record(output / "validation.jsonl", metrics)
                 print("validation",metrics,"streak",streak,flush=True)
                 if streak>=3: break
+                if stop_requested:
+                    manifest["status"] = "interrupted_resumable"
+                    write_json_atomic(output / "manifest.json", manifest)
+                    return
             robot.set_policy(policy)
             outcome=explorer.run_k_episodes(1,"train",update_memory=True,episode=episode)
-            with (output / "training_outcomes.jsonl").open("a") as handle:
-                handle.write(json.dumps({"stage":"reinforcement_learning", "episode":episode+1,
-                                         "replay_size":len(memory), **outcome})+"\n")
+            append_training_outcome(output / "training_outcomes.jsonl",
+                                    {"stage":"reinforcement_learning", "episode":episode+1,
+                                     "replay_size":len(memory), **outcome})
             trainer.optimize_batch(100)
             episode+=1
             if episode%50==0: explorer.update_target_model(policy.model)
             if episode%1000==0:
                 save_recovery('reinforcement_learning', episode, streak)
+            if stop_requested:
+                save_recovery('reinforcement_learning', episode, streak)
+                manifest["status"] = "interrupted_resumable"
+                write_json_atomic(output / "manifest.json", manifest)
+                return
         save(output / "converged_model.pt",policy.model.state_dict())
         heldout = evaluate(env, robot, policy, 500, phase="test")
         heldout["seed"] = args.seed
@@ -463,6 +571,9 @@ def main():
         manifest["status"]="validation_target_reached"
         write_json_atomic(output / "manifest.json", manifest)
     finally:
+        if 'previous_handlers' in locals():
+            for signum, previous_handler in previous_handlers.items():
+                signal.signal(signum, previous_handler)
         env.close()
 
 
