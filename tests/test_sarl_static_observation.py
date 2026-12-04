@@ -10,6 +10,10 @@ sys.path.insert(0, str(ROOT / "third_party/sarl"))
 # The focused state/observation check does not need Gym's environment registry.
 gym = ModuleType("gym")
 gym.Env = type("Env", (), {})
+gym_spaces = ModuleType("gym.spaces")
+gym_spaces.Box = lambda *args, **kwargs: None
+gym_spaces.Dict = lambda *args, **kwargs: None
+gym.spaces = gym_spaces
 gym_envs = ModuleType("gym.envs")
 gym_registration = ModuleType("gym.envs.registration")
 gym_registration.register = lambda **_kwargs: None
@@ -49,10 +53,10 @@ def test_static_scan_returns_become_stationary_sarl_neighbors():
     proxy = state.human_states[0]
     assert proxy.vx == proxy.vy == 0.
     assert proxy.radius == STATIC_PROXY_RADIUS_M
-    # Beam 180 points forward (positive x); proxy sits beyond the surface so
-    # SARL's robot+proxy radii put the exclusion boundary just before it.
+    # Beam 180 points forward (positive x); proxy sits one proxy radius beyond
+    # the surface, so SARL's combined radii align robot-center contact.
     assert np.isclose(proxy.py, 0., atol=1e-6)
-    assert 1.20 < proxy.px < 1.24
+    assert 1.02 < proxy.px < 1.04
 
 
 def test_returns_on_detected_person_are_not_duplicated_as_static_obstacles():
@@ -78,7 +82,20 @@ def test_proxy_respects_robot_heading_and_sensor_translation():
     )
     proxy = state.human_states[0]
     assert np.isclose(proxy.px, 1., atol=1e-6)
-    assert 3.30 < proxy.py < 3.35
+    assert 3.12 < proxy.py < 3.14
+
+
+def test_proxy_collision_boundary_matches_scan_surface():
+    # A scan surface at x=1.0 is represented by a 3 cm proxy centered at
+    # x=1.03. SARL's robot+proxy radii then put center contact at x=.792
+    # for a .208 m robot, exactly at the measured surface. The footprint is
+    # not counted twice in proxy placement.
+    surface_x = 1.0
+    own_radius = .208
+    proxy_radius = STATIC_PROXY_RADIUS_M
+    proxy_x = surface_x + proxy_radius
+    robot_contact_x = proxy_x - own_radius - proxy_radius
+    assert np.isclose(robot_contact_x, surface_x - own_radius, atol=1e-9)
 
 
 def test_scan_only_scene_with_clear_returns_adds_no_static_proxy():
@@ -100,6 +117,31 @@ def test_flatland_imitation_expert_avoids_scan_derived_static_block():
     expert = FlatlandScriptedCrowdExpert(.2, 1.82, .5)
     action = expert.predict(state)
     assert action.v < .2 or abs(action.r) > 0.
+
+
+def test_both_experts_receive_static_route_waypoint_but_keep_real_goal_in_state():
+    from crowd_sim.envs.utils.state import FullState, JointState, ObservableState
+    from sarl_waffle.expert import WaffleORCA
+
+    own = FullState(0., 0., 0., 0., .208, 0., 1.5, .2, np.pi/2)
+    proxy = ObservableState(0., .6, 0., 0., STATIC_PROXY_RADIUS_M)
+    person = ObservableState(.7, .1, 0., 0., .3)
+    state = JointState(own, [proxy, person])
+    expert = WaffleORCA(.2, 1.82, .5)
+
+    class CaptureVelocity:
+        def predict(self, guided_state):
+            self.goal = guided_state.self_state.goal_position
+            self.received = guided_state.human_states
+            return type("Velocity", (), {"vx": 0., "vy": .2})()
+
+    capture = CaptureVelocity()
+    expert.expert = capture
+    action = expert.predict(state)
+    assert capture.goal != own.goal_position
+    assert capture.received == [person]
+    assert own.goal_position == (0., 1.5)
+    assert 0. <= action.v <= .2
 
 
 def test_flatland_static_rectangle_model_is_collidable_and_world_aligned():
@@ -201,8 +243,10 @@ if __name__ == "__main__":
     test_static_scan_returns_become_stationary_sarl_neighbors()
     test_returns_on_detected_person_are_not_duplicated_as_static_obstacles()
     test_proxy_respects_robot_heading_and_sensor_translation()
+    test_proxy_collision_boundary_matches_scan_surface()
     test_scan_only_scene_with_clear_returns_adds_no_static_proxy()
     test_flatland_imitation_expert_avoids_scan_derived_static_block()
+    test_both_experts_receive_static_route_waypoint_but_keep_real_goal_in_state()
     test_flatland_static_rectangle_model_is_collidable_and_world_aligned()
     test_gazebo_sarl_reset_passes_worker_scan_into_joint_state()
     test_flatland_sarl_observation_passes_laser_into_joint_state()

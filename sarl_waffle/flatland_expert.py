@@ -9,6 +9,7 @@ import math
 
 from crowd_sim.envs.utils.action import ActionRot
 from sarl_waffle.actions import candidate_twists, predict_pose
+from sarl_waffle.static_scan_route import next_waypoint
 
 
 class FlatlandScriptedCrowdExpert:
@@ -41,6 +42,8 @@ class FlatlandScriptedCrowdExpert:
             return ActionRot(0.0, 0.0)
 
         actions = candidate_twists(self.max_linear, self.max_angular)
+        waypoint = next_waypoint(own, state.human_states)
+        goal_x, goal_y = waypoint
         steps = max(1, int(math.ceil(self.horizon / self.sample_dt)))
         dt = self.horizon / steps
         forecasts = [(h.px, h.py, h.vx, h.vy, h.radius) for h in state.human_states]
@@ -57,7 +60,7 @@ class FlatlandScriptedCrowdExpert:
                     if gap < self.safety_space:
                         safe = False
             x, y, _ = predict_pose(own.px, own.py, own.theta, speed, angular, self.horizon)
-            progress = math.hypot(own.gx - own.px, own.gy - own.py) - math.hypot(own.gx - x, own.gy - y)
+            progress = math.hypot(goal_x - own.px, goal_y - own.py) - math.hypot(goal_x - x, goal_y - y)
             # Prefer goal progress among safe candidates. If none is safe,
             # maximize predicted clearance first, then goal progress.
             score = ((1, progress, min_gap, -abs(angular), speed) if safe else

@@ -2,6 +2,8 @@
 import math
 from crowd_sim.envs.policy.orca import ORCA
 from crowd_sim.envs.utils.action import ActionRot
+from crowd_sim.envs.utils.state import FullState, JointState
+from sarl_waffle.static_scan_route import next_waypoint
 
 
 def project_velocity(vx, vy, theta, max_linear, max_angular, dt):
@@ -34,7 +36,17 @@ class WaffleORCA:
         self.expert.set_phase(phase)
 
     def predict(self, state):
-        velocity = self.expert.predict(state)
+        own = state.self_state
+        waypoint = next_waypoint(own, state.human_states)
+        guided_own = FullState(own.px, own.py, own.vx, own.vy, own.radius,
+                               waypoint[0], waypoint[1], own.v_pref, own.theta)
+        # Scan proxies guide the route planner above. Feeding 30+ stationary
+        # wall returns to reciprocal ORCA makes a wall look like a dense crowd
+        # and can trap the unicycle in rotation. ORCA remains responsible for
+        # detected pedestrians; the route planner handles static geometry.
+        dynamic_people = [actor for actor in state.human_states
+                          if float(actor.radius) > 0.05]
+        velocity = self.expert.predict(JointState(guided_own, dynamic_people))
         self.last_state = state
-        return project_velocity(velocity.vx, velocity.vy, state.self_state.theta,
+        return project_velocity(velocity.vx, velocity.vy, own.theta,
                                 self.max_linear, self.max_angular, self.time_step)

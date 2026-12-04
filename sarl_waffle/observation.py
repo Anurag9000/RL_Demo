@@ -55,10 +55,11 @@ def _scan_obstacles(scan, pose, robot_radius, people, *, offset=(0., 0., 0.)):
         distance = float(np.linalg.norm(direction))
         if distance <= 1e-8:
             continue
-        # Put a small proxy center just behind the measured surface. Its radius
-        # plus the robot footprint makes the predicted contact boundary align
-        # with the scan return, with a 3 cm reserve.
-        center = world[row] + direction / distance * (float(robot_radius) + STATIC_PROXY_RADIUS_M)
+        # Place the proxy center one proxy radius outside the measured surface.
+        # SARL's robot+proxy radii then put the robot-center contact boundary
+        # one robot radius before the surface. Shifting by the robot radius too
+        # would double-count the footprint and let the base reach the wall.
+        center = world[row] + direction / distance * STATIC_PROXY_RADIUS_M
         chosen.append(ObservableState(float(center[0]), float(center[1]), 0., 0., STATIC_PROXY_RADIUS_M))
     return chosen
 
