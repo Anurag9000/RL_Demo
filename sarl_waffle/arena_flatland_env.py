@@ -359,11 +359,16 @@ class PaperArenaFlatland:
             "scan_odom_skew_s": skew,
         }
         try:
-            local = self.engine.detect(scan.ranges, float(scan.range_min), float(scan.range_max))
+            local = self.engine.detect(
+                scan.ranges, float(scan.range_min), float(scan.range_max),
+                max_detections=self.track_slots,
+            )
             self.last_sensor_summary["detector_centers"] = int(len(local))
             self.last_sensor_summary["detector_candidates"] = self.engine.last_raw_candidates
             self.last_sensor_summary["detector_max_confidence"] = self.engine.last_max_confidence
             self.last_sensor_summary["detector_kept"] = self.engine.last_kept_candidates
+            self.last_sensor_summary["detector_in_range"] = self.engine.last_range_candidates
+            self.last_sensor_summary["detector_capacity_dropped"] = self.engine.last_capacity_dropped
             self.last_sensor_summary["detector_candidate_ranges_m"] = self.engine.last_kept_range_m
             theta = float(pose.theta)
             c, s = math.cos(theta), math.sin(theta)

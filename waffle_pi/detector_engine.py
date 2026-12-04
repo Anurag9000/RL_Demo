@@ -25,6 +25,8 @@ class DetectorEngine:
         self.last_raw_candidates=0
         self.last_max_confidence=None
         self.last_kept_candidates=0
+        self.last_range_candidates=0
+        self.last_capacity_dropped=0
         self.last_kept_range_m=None
         with _init_lock,self.context():
             benchmark=torch.backends.cudnn.benchmark
@@ -52,7 +54,9 @@ class DetectorEngine:
         if self.model=='DR-SPAAM':
             self.detector._model.gate.reset()
 
-    def detect(self,ranges,range_min,range_max):
+    def detect(self,ranges,range_min,range_max,max_detections=None):
+        if max_detections is not None and (not isinstance(max_detections,int) or max_detections<1):
+            raise ValueError('max_detections must be a positive integer')
         scan=self.geometry.preprocess(ranges,range_min,range_max)
         # A different thread-pool thread can own this world on each step.
         with self.context():
@@ -65,7 +69,18 @@ class DetectorEngine:
         self.last_raw_candidates=int(len(conf))
         self.last_max_confidence=float(conf.max()) if len(conf) else None
         self.last_kept_candidates=int(keep.sum())
+        candidate_conf=conf[keep]
         xy=self.geometry.detections_to_ros(xy[keep])
         ranges=np.linalg.norm(xy,axis=-1)
+        in_range=ranges<=self.max_range
+        xy,candidate_conf,ranges=xy[in_range],candidate_conf[in_range],ranges[in_range]
+        self.last_range_candidates=int(len(xy))
         self.last_kept_range_m=[float(x) for x in ranges[:5]]
-        return xy[ranges<=self.max_range]
+        self.last_capacity_dropped=0
+        if max_detections is not None and len(xy)>max_detections:
+            # Bounded scene cardinality: choose the highest-confidence
+            # detections deterministically before assigning fixed tracker slots.
+            order=np.argsort(-candidate_conf,kind='stable')[:max_detections]
+            self.last_capacity_dropped=int(len(xy)-len(order))
+            xy=xy[order]
+        return xy
