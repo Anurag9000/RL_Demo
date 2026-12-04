@@ -22,7 +22,7 @@ class Engine:
 for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,(-1,0))]:
  e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1,sensor_range=3.5));
  e._goal_pose=N(x=0.,y=4.,theta=0.)
- e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_paired_odom_stamp=1.,_subgoal=N(x=99.,y=99.)))
+ e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5,angle_min=0.,angle_increment=math.pi/180.),_robot_pose=N(x=0.,y=0.,theta=theta),_robot_vel=N(linear=N(x=.2,y=0.)),_scan_stamp=1.,_paired_odom_stamp=1.,_subgoal=N(x=99.,y=99.)))
  e.rospy=N(Time=N(now=lambda:N(to_sec=lambda:1.)))
  e.sensor_sync_slop_s=.05; e.sensor_max_age_s=.20
  s=e._observe(); assert np.allclose((s.human_states[0].px,s.human_states[0].py),expected,atol=1e-6); assert np.allclose((s.self_state.vx,s.self_state.vy),(.2,0.),atol=1e-6)
@@ -92,7 +92,7 @@ for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1
  result=ex.run_k_episodes(1,'train',update_memory=True)
  assert result[field]==1 and result['stored_episodes']==stored and result['stored_transitions']==stored
 print('PASS episode outcome and stored replay accounting')
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e._goal_pose=N(x=0.,y=4.,theta=0.); e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.,get_sync_obs=lambda:(None,None)))
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e._goal_pose=N(x=0.,y=4.,theta=0.); e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5,angle_min=0.,angle_increment=math.pi/180.),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.,get_sync_obs=lambda:(None,None)))
 try: e._observe()
 except RuntimeError as exc: assert 'stale' in str(exc)
 else: raise AssertionError('stale scan accepted')
