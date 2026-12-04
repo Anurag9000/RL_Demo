@@ -85,7 +85,9 @@ with tempfile.TemporaryDirectory() as directory:
   replay=train.ReplayMemory(100000)
   replay.push((torch.tensor([1.]),torch.tensor([1.])))
   env=FakeEnv(); env.scenarios.env.case_counter['train']=100; env.world.episode=100
-  state=train.capture_checkpoint('reinforcement_learning',999,1,policy.model,optimizer,target,replay,env.scenarios,env.world)
+  state=train.capture_checkpoint('reinforcement_learning',999,1,policy.model,optimizer,target,replay,env.scenarios,env.world,
+                                last_validation_episode=0,
+                                last_validation_record={'episode':0,'successes':100})
   state['config']=saved['config']; torch.save(state,output/'recovery.pt')
   FakeExplorer.stop=101
   # A deterministic optimizer step; target must update on episode 1000.
@@ -99,11 +101,25 @@ with tempfile.TemporaryDirectory() as directory:
   assert boundary['stage']=='reinforcement_learning' and boundary['episode']==1000 and boundary['streak']==1
   assert boundary['case_counter']['train']==101 and len(boundary['memory'])==2
   assert all(torch.equal(boundary['model'][key],boundary['target_model'][key]) for key in boundary['model'])
-  with patch.object(train,'evaluate',return_value={'episodes':100,'successes':100,'collisions':0,'timeouts':0,'success_rate':1.,'collision_rate':0.}), patch.object(sys,'argv',argv+['--resume']):
+  good_metrics={'episodes':100,'successes':100,'collisions':0,'timeouts':0,'success_rate':1.,'collision_rate':0.}
+  with patch.object(train,'evaluate',return_value=good_metrics), patch.object(sys,'argv',argv+['--resume']):
    try: train.main()
    except StopRun: pass
    else: raise AssertionError('expected interruption after validation')
+  boundary=torch.load(output/'recovery.pt',map_location='cpu',weights_only=False)
+  assert boundary['episode']==1000 and boundary['last_validation_episode']==1000
+  assert boundary['streak']==2 and boundary['last_validation_record']['successes']==100
   metrics=[json.loads(line) for line in (output/'validation.jsonl').read_text().splitlines()]
-  assert metrics[-1]['episode']==1000 and metrics[-1]['successes']==100
+  assert [row['episode'] for row in metrics]==[0,1000]
+  # Repeated interruption at the same boundary must skip reevaluation and
+  # preserve the one-pass streak rather than counting episode 1000 twice.
+  with patch.object(train,'evaluate',side_effect=AssertionError('duplicate validation')), patch.object(sys,'argv',argv+['--resume']):
+   try: train.main()
+   except StopRun: pass
+   else: raise AssertionError('expected repeated interruption after skipped validation')
+  boundary=torch.load(output/'recovery.pt',map_location='cpu',weights_only=False)
+  metrics=[json.loads(line) for line in (output/'validation.jsonl').read_text().splitlines()]
+  assert boundary['last_validation_episode']==1000 and boundary['streak']==2
+  assert [row['episode'] for row in metrics]==[0,1000]
 print('PASS trainer interruption, resume, replay/counter continuity and config rejection')
-print('PASS RL boundary restores target, optimizer, counters and validation streak')
+print('PASS RL boundary restores target, optimizer, counters and distinct validation progress')

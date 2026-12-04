@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-SCHEMA = 'sarl_episode_checkpoint_v1'
+SCHEMA = 'sarl_episode_checkpoint_v2'
 
 
 def file_digests(paths):
@@ -28,13 +28,21 @@ def file_digests(paths):
     return result
 
 
-def capture(stage, episode, streak, model, optimizer, target_model, memory, scenarios, backend_world=None):
-    if stage not in ('imitation_data', 'reinforcement_learning') or episode < 0 or streak < 0:
+def capture(stage, episode, streak, model, optimizer, target_model, memory, scenarios,
+            backend_world=None, last_validation_episode=-1, last_validation_record=None):
+    if (stage not in ('imitation_data', 'reinforcement_learning') or episode < 0 or streak < 0
+            or last_validation_episode < -1):
         raise ValueError('invalid checkpoint progress')
+    if last_validation_record is not None:
+        if (last_validation_episode < 0
+                or last_validation_record.get('episode') != last_validation_episode):
+            raise ValueError('validation checkpoint record does not match its episode')
     if stage == 'reinforcement_learning' and target_model is None:
         raise ValueError('RL checkpoint requires a target model')
     return {
         'schema': SCHEMA, 'stage': stage, 'episode': int(episode), 'streak': int(streak),
+        'last_validation_episode': int(last_validation_episode),
+        'last_validation_record': copy.deepcopy(last_validation_record),
         'model': copy.deepcopy(model.state_dict()),
         'optimizer': copy.deepcopy(optimizer.state_dict()),
         'target_model': copy.deepcopy(target_model.state_dict()) if target_model is not None else None,
@@ -52,6 +60,13 @@ def capture(stage, episode, streak, model, optimizer, target_model, memory, scen
 def restore(state, model, optimizer, target_model, memory, scenarios, backend_world=None):
     if state.get('schema') != SCHEMA:
         raise ValueError('unsupported or incomplete SARL checkpoint')
+    if ('last_validation_episode' not in state or 'last_validation_record' not in state
+            or state['last_validation_episode'] < -1):
+        raise ValueError('checkpoint is missing validation progress')
+    record = state['last_validation_record']
+    if record is not None and (state['last_validation_episode'] < 0
+                               or record.get('episode') != state['last_validation_episode']):
+        raise ValueError('checkpoint validation progress is inconsistent')
     if state['memory_capacity'] != memory.capacity or len(state['memory']) > memory.capacity:
         raise ValueError('checkpoint replay capacity mismatch')
     if not 0 <= state['memory_position'] < memory.capacity:
@@ -81,4 +96,5 @@ def restore(state, model, optimizer, target_model, memory, scenarios, backend_wo
     if backend_world is not None:
         backend_world.rng.bit_generator.state = copy.deepcopy(state['backend_rng'])
         backend_world.episode = state['backend_episode']
-    return state['stage'], state['episode'], state['streak']
+    return (state['stage'], state['episode'], state['streak'],
+            state['last_validation_episode'], copy.deepcopy(record))

@@ -165,6 +165,36 @@ def save(path, value):
     os.replace(tmp, path)
 
 
+def write_validation_record(path, record):
+    """Atomically write one record per validation episode, rejecting conflicts."""
+    path = Path(path)
+    records = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            existing = json.loads(line)
+            episode = existing.get("episode")
+            if episode is None:
+                raise ValueError("validation log row has no episode index")
+            if episode in records and records[episode] != existing:
+                raise ValueError("validation log contains conflicting duplicate episode")
+            records[episode] = existing
+    episode = record.get("episode")
+    if episode is None:
+        raise ValueError("validation record has no episode index")
+    if episode in records and records[episode] != record:
+        raise ValueError("validation episode already has a different result")
+    records[episode] = record
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w") as stream:
+        for index in sorted(records):
+            stream.write(json.dumps(records[index], sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(tmp, path)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--run-root", type=Path, required=True)
@@ -323,16 +353,21 @@ def main():
         trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.01)
         backend_world = env.world if args.backend == 'gazebo' else None
         stage, start_episode, streak = 'imitation_data', 0, 0
+        last_validation_episode, last_validation_record = -1, None
         if resume_state is not None:
             if resume_state['stage'] == 'reinforcement_learning':
                 trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
                 explorer.update_target_model(policy.model)
-            stage, start_episode, streak = restore_checkpoint(
+            (stage, start_episode, streak, last_validation_episode,
+             last_validation_record) = restore_checkpoint(
                 resume_state, policy.model, trainer.optimizer, explorer.target_model,
                 memory, env.scenarios, backend_world)
+            if last_validation_record is not None:
+                write_validation_record(output / "validation.jsonl", last_validation_record)
         def save_recovery(stage, episode, streak):
             state = capture_checkpoint(stage, episode, streak, policy.model, trainer.optimizer,
-                                       explorer.target_model, memory, env.scenarios, backend_world)
+                                       explorer.target_model, memory, env.scenarios, backend_world,
+                                       last_validation_episode, last_validation_record)
             state['config'] = config_identity
             save(output / 'recovery.pt', state)
         robot.set_policy(expert)
@@ -355,6 +390,7 @@ def main():
             explorer.update_target_model(policy.model)
             trainer.optimizer=torch.optim.Adam(policy.model.parameters(),lr=.001)
             start_episode, streak = 0, 0
+            last_validation_episode, last_validation_record = -1, None
             save_recovery('reinforcement_learning', 0, 0)
         policy.set_env(env)
         robot.set_policy(policy)
@@ -362,13 +398,23 @@ def main():
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
         episode=start_episode
         while True:
+            # A recovery checkpoint may already contain three distinct
+            # successful validations even if the process stopped before it
+            # wrote the terminal model/manifest.
+            if streak >= 3:
+                break
             policy.set_epsilon(.5-(.4*min(episode,5000)/5000))
-            if episode % 1000 == 0:
+            if episode % 1000 == 0 and episode != last_validation_episode:
                 metrics=evaluate(env,robot,policy,100)
                 metrics["episode"]=episode
-                with (output / "validation.jsonl").open("a") as handle:
-                    handle.write(json.dumps(metrics)+"\n")
                 streak=streak+1 if metrics["success_rate"]>=.9 and metrics["collision_rate"]<=.05 else 0
+                last_validation_episode=episode
+                last_validation_record=metrics
+                # Persist the validation decision before writing its log row.
+                # On recovery the saved row is idempotently materialized and
+                # this episode cannot count toward the streak twice.
+                save_recovery('reinforcement_learning', episode, streak)
+                write_validation_record(output / "validation.jsonl", metrics)
                 print("validation",metrics,"streak",streak,flush=True)
                 if streak>=3: break
             robot.set_policy(policy)

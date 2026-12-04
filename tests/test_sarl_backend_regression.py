@@ -152,7 +152,7 @@ saved=capture('reinforcement_learning',50,2,m,o,target,replay,sc,world)
 expected=(np.random.random(),random.random(),torch.rand(1).item(),world.rng.random())
 sc.env.case_counter['train']=99; replay.clear()
 with torch.no_grad(): next(m.parameters()).fill_(99.)
-assert restore(saved,m,o,target,replay,sc,world)==('reinforcement_learning',50,2)
+assert restore(saved,m,o,target,replay,sc,world)==('reinforcement_learning',50,2,-1,None)
 actual=(np.random.random(),random.random(),torch.rand(1).item(),world.rng.random())
 assert np.allclose(expected,actual) and sc.env.case_counter['train']==12 and len(replay)==1 and replay.position==1
 print('PASS episode checkpoint restores replay, counters and random streams')
@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as tmp:
  path=Path(tmp)/'state.pt'; torch.save(snapshot,path); loaded=torch.load(path,map_location='cpu',weights_only=False)
  step(model,optimizer); expected=[p.detach().clone() for p in model.parameters()]
  restored=torch.nn.Linear(1,1); optim2=torch.optim.Adam(restored.parameters(),lr=.01); target2=torch.nn.Linear(1,1); mem2=ReplayMemory(4); sc2=N(env=N(case_counter={'train':0,'val':0,'test':0}))
- assert restore(loaded,restored,optim2,target2,mem2,sc2)==('reinforcement_learning',50,2)
+ assert restore(loaded,restored,optim2,target2,mem2,sc2)==('reinforcement_learning',50,2,-1,None)
  step(restored,optim2); assert all(torch.equal(a,b) for a,b in zip(expected,restored.parameters()))
 print('PASS serialized recovery reproduces next optimizer update')
 from sarl_waffle.checkpoint import file_digests
