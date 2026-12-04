@@ -97,7 +97,10 @@ try: e._observe()
 except RuntimeError as exc: assert 'stale' in str(exc)
 else: raise AssertionError('stale scan accepted')
 print('PASS stale scan is rejected')
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:None,observation_collector=N(_subgoal=N(x=0.,y=1.),_first_sync_obs=True)); e._observe=lambda:'ready'
+collector=N(_subgoal=N(x=0.,y=1.),_first_sync_obs=True,
+            call_service_takeSimStep=lambda *a,**k:None,
+            _scan=N(ranges=[1.]),_robot_pose=N(x=0.,y=0.))
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.tracker=Tracker(); e.cfg=N(robot=N(radius=.208)); e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:collector.call_service_takeSimStep(.5),observation_collector=collector); e._observe=lambda:'ready'
 assert e.reset('train')=='ready'
 assert (e.env.observation_collector._subgoal.x,e.env.observation_collector._subgoal.y)==(0.,4.)
 assert e.env.observation_collector._first_sync_obs is False
