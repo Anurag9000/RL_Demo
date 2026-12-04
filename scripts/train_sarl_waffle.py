@@ -38,6 +38,8 @@ from sarl_waffle.checkpoint import (capture as capture_checkpoint, restore as re
 from sarl_waffle.training_schedule import (MAX_RL_EPISODES, EPSILON_DECAY_EPISODES, VALIDATION_INTERVAL_EPISODES,
     VALIDATION_EPISODES, VALIDATION_TARGET_STREAK, rl_training_stop_reason)
 
+HELDOUT_EVALUATION_PROTOCOL = "sarl_two_disjoint_500_case_test_banks_v2"
+
 
 class RobotProxy:
     """Present the measured state to the upstream SARL Explorer."""
@@ -181,10 +183,13 @@ def evaluate(env, robot, policy, episodes, phase="val", first_case=None):
     scenario_ids = []
     scenario_seeds = []
     scenario_families = []
+    episode_records = []
     for index in range(episodes):
         case_index = None if first_case is None else first_case + index
         state = env.reset(phase) if case_index is None else env.reset(phase, case_index=case_index)
         done = False
+        decision_steps = 0
+        executed_actions = 0
         case_id = getattr(env.scenarios, "last_case_id", None)
         if case_id is not None:
             scenario_ids.append(case_id)
@@ -196,8 +201,30 @@ def evaluate(env, robot, policy, episodes, phase="val", first_case=None):
             scenario_families.append(case_family)
         while not done:
             state, _, done, info = env.step(robot.act(state))
-        success += isinstance(info, ReachGoal)
-        collision += isinstance(info, Collision)
+            decision_steps += 1
+            executed_actions += bool(getattr(info, "action_executed", True))
+        if isinstance(info, ReachGoal):
+            outcome = "ReachGoal"
+            success += 1
+        elif isinstance(info, Collision):
+            outcome = "Collision"
+            collision += 1
+        elif isinstance(info, Timeout):
+            outcome = "Timeout"
+        else:
+            raise RuntimeError("evaluation ended with an unrecognized terminal outcome: %r" % (info,))
+        own = state.self_state
+        episode_records.append({
+            "episode_index": index,
+            "scenario_id": case_id,
+            "scenario_generation_seed": None if case_seed is None else int(case_seed),
+            "scenario_family": case_family,
+            "outcome": outcome,
+            "decision_steps": decision_steps,
+            "executed_actions": executed_actions,
+            "simulated_duration_s": float(env.global_time),
+            "final_goal_error_m": float(np.hypot(own.gx - own.px, own.gy - own.py)),
+        })
     if scenario_ids and (len(scenario_ids) != episodes or len(set(scenario_ids)) != episodes):
         raise RuntimeError("evaluation phase repeated a scenario ID within one evaluation pass")
     if scenario_seeds and (len(scenario_seeds) != episodes or len(set(scenario_seeds)) != episodes):
@@ -208,7 +235,8 @@ def evaluate(env, robot, policy, episodes, phase="val", first_case=None):
             "scenario_ids": scenario_ids, "scenario_generation_seeds": scenario_seeds,
             "scenario_families": scenario_families,
             "scenario_family_counts": {name: scenario_families.count(name)
-                                        for name in sorted(set(scenario_families))}}
+                                        for name in sorted(set(scenario_families))},
+            "episode_records": episode_records}
 
 
 def save(path, value):
@@ -441,6 +469,7 @@ def main():
               "scenarios":"five circle-crossing humans; 3/4 standard cases and 1/4 deterministic central static-block cases; compact-room angular noise disabled",
               "heldout_test_bank_count":2,"heldout_test_episodes_per_bank":500,
               "heldout_test_episodes":1000,
+              "heldout_test_protocol":HELDOUT_EVALUATION_PROTOCOL,
               "probe_steps":args.probe_steps,
               "probe_steps_requested":args.probe_steps,
               "probe_steps_completed":None,
@@ -459,6 +488,7 @@ def main():
                        "policy_max_observed_actors":41,
                        "robot_angular_limit_radps": cfg.waffle_limits.max_angular,
                        "time_step": args.time_step,
+                       "heldout_test_protocol": HELDOUT_EVALUATION_PROTOCOL,
                        "disable_gate": args.disable_gate,
                        "training_image_id": os.environ.get("SARL_TRAINING_IMAGE_ID")}
     config_identity["training_schedule"] = {
@@ -725,7 +755,21 @@ def main():
                        for name in sorted({name for bank in heldout_banks
                                            for name in bank.get("scenario_family_counts", {})})},
                    "scenario_seed_banks": heldout_banks}
-        heldout["evaluation_protocol"] = "sarl_two_disjoint_500_case_test_banks_v1"
+        family_outcomes = {}
+        for bank in heldout_banks:
+            for row in bank.get("episode_records", []):
+                family = row["scenario_family"]
+                counts = family_outcomes.setdefault(
+                    family, {"episodes": 0, "ReachGoal": 0, "Collision": 0, "Timeout": 0})
+                counts["episodes"] += 1
+                counts[row["outcome"]] += 1
+        for counts in family_outcomes.values():
+            total = counts["episodes"]
+            counts["success_rate"] = counts["ReachGoal"] / total
+            counts["collision_rate"] = counts["Collision"] / total
+            counts["timeout_rate"] = counts["Timeout"] / total
+        heldout["scenario_family_outcomes"] = family_outcomes
+        heldout["evaluation_protocol"] = HELDOUT_EVALUATION_PROTOCOL
         heldout["seed"] = args.seed
         heldout["run_identity_sha256"] = run_identity_sha256
         heldout["converged_model_sha256"] = converged_model_sha256

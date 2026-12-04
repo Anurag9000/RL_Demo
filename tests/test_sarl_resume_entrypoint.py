@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as directory:
   assert heldout['seed']==457 and heldout['training_room_area_m2']==5.
   final_manifest=json.loads((output/'manifest.json').read_text())
   assert final_manifest['heldout_test_status']=='completed'
-  assert heldout['evaluation_protocol']=='sarl_two_disjoint_500_case_test_banks_v1'
+  assert heldout['evaluation_protocol']=='sarl_two_disjoint_500_case_test_banks_v2'
   assert heldout['run_identity_sha256']==final_manifest['run_identity_sha256']
   assert heldout['source_file_sha256']==final_manifest['source_file_sha256']
   assert heldout['converged_model_sha256']==final_manifest['converged_model_sha256']
