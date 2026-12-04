@@ -15,7 +15,8 @@ class Tracker:
  def update(self, points, stamp): self.state[0,:2]=points[0]; self.seen[0]=True
 class Engine:
  last_raw_candidates=1; last_max_confidence=.99; last_kept_candidates=1; last_kept_range_m=[1.]
- def detect(self,*a): return np.array([[1.,0.]],dtype=np.float32)
+ last_range_candidates=1; last_capacity_dropped=0
+ def detect(self,*a,**kwargs): return np.array([[1.,0.]],dtype=np.float32)
  def reset(self): pass
 for theta,expected in [(0,(1,0)),(math.pi/2,(0,1)),(-math.pi/2,(0,-1)),(math.pi,(-1,0))]:
  e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e.geometry=None; e._ensure_detector=lambda s:None; e.track_slots=5; e.tracker=Tracker(); e.human_radius=.3; e.cfg=N(robot=N(radius=.208,v_pref=.1,sensor_range=3.5));
