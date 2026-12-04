@@ -9,6 +9,20 @@ from sarl_waffle.actions import twist_to_latent
 from sarl_waffle.observation import joint_state
 
 
+def policy_visible_clearance(metrics):
+    """Return the closest physical clearance represented in SARL's state.
+
+    SARL includes LiDAR-derived static proxies in its discomfort reward. Use
+    Gazebo's swept physical wall/rectangle clearance as well as human clearance
+    so the transition reward does not omit those same visible obstacles.
+    """
+    human = float(metrics.get("last_clearance", math.inf))
+    static = float(metrics.get("last_static_clearance", math.inf))
+    if math.isnan(human) or math.isnan(static):
+        raise ValueError("Gazebo returned a NaN policy-visible clearance")
+    return min(human, static)
+
+
 class RobotProxy:
     """Present measured joint states directly to the upstream Explorer."""
     def __init__(self, time_step, v_pref):
@@ -74,8 +88,8 @@ class PaperGazebo:
             reward, done, info = 1., True, ReachGoal()
         elif self.global_time + self.time_step >= self.time_limit:
             reward, done, info = 0., True, Timeout()
-        elif metrics["last_clearance"] < .2:
-            d = metrics["last_clearance"]
+        elif policy_visible_clearance(metrics) < .2:
+            d = policy_visible_clearance(metrics)
             reward, done, info = (d - .2) * .5 * self.time_step, False, Danger(d)
         else:
             reward, done, info = 0., False, Nothing()

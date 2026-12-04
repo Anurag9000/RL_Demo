@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'third_party/sarl')
 from sarl_waffle.arena_flatland_env import (PaperArenaFlatland, set_physical_collision_radius,
     classify_initial_terminal)
 from sarl_waffle.arena_flatland_env import validate_flatland_sensor_timing
-from sarl_waffle.gazebo_env import PaperGazebo
+from sarl_waffle.gazebo_env import PaperGazebo, policy_visible_clearance
 from crowd_sim.envs.utils.info import Collision, Danger, ReachGoal, Timeout
 from gazebo_sim.world import source_digest
 
@@ -46,6 +46,17 @@ for outcome,expected in [(2,Collision),(1,ReachGoal),(0,Timeout)]:
  e=PaperGazebo.__new__(PaperGazebo); e.global_time=49.5;e.time_step=.5;e.time_limit=50;e.cfg=N(waffle_limits=N(max_linear=.1,max_angular=.5),humans=N(radius=.3),robot=N(sensor_range=3.5,radius=.25)); e._crowd_velocities=lambda:[]; frame={'angle_min':0.,'angle_step':math.pi/180.,'min':.12,'max':3.5}; e.world=N(step=lambda *a:({'robot_node':[0,0,.2,0,1,.1,0],'temporal_edges':[0,0],'visible_masks':np.zeros(5,dtype=bool)},0,False,{'outcome':outcome,'last_clearance':2}),tracker=Tracker(),scan=(np.full(360,2.,dtype=np.float32),frame),state={'odom':np.asarray([0.,0.,0.])},laser_offset=lambda:(0.,0.,0.));
  _,_,done,info=e.step(N(v=0.,r=0.)); assert done and isinstance(info,expected)
 print('PASS gazebo final-step collision, goal and timeout priority')
+assert policy_visible_clearance({'last_clearance': .30,
+                                 'last_static_clearance': .10}) == .10
+assert policy_visible_clearance({'last_clearance': .10,
+                                 'last_static_clearance': float('inf')}) == .10
+try:
+ policy_visible_clearance({'last_clearance': float('nan'),
+                            'last_static_clearance': .3})
+ raise AssertionError('NaN clearance should be rejected')
+except ValueError:
+ pass
+print('PASS Gazebo SARL discomfort clearance includes swept wall/rectangle distance')
 from sarl_waffle.scenarios import PaperScenarios
 class FakeScenario:
  def __init__(self):
