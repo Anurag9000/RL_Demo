@@ -93,6 +93,12 @@ for outcome,field,stored in [(Collision,'collisions',1),(ReachGoal,'successes',1
  result=ex.run_k_episodes(1,'train',update_memory=True)
  assert result[field]==1 and result['stored_episodes']==stored and result['stored_transitions']==stored
 print('PASS episode outcome and stored replay accounting')
+def reset_collision_without_action():
+ initial=Collision(); initial.action_executed=False; return initial
+ex=Explorer(EpisodeEnv(reset_collision_without_action),EpisodeRobot(),torch.device('cpu'),ReplayMemory(10),.9)
+result=ex.run_k_episodes(1,'train',update_memory=True)
+assert result['collisions']==1 and result['stored_episodes']==0 and result['stored_transitions']==0
+print('PASS pre-action reset collision is counted but excluded from replay')
 e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=Engine(); e._ensure_detector=lambda s:None; e.tracker=Tracker(); e.tracker.stamp=1.; e._goal_pose=N(x=0.,y=4.,theta=0.); e.env=N(observation_collector=N(_scan=N(ranges=[1.],range_min=.01,range_max=3.5,angle_min=0.,angle_increment=math.pi/180.),_robot_pose=N(x=0.,y=0.,theta=0.),_robot_vel=N(linear=N(x=0.,y=0.)),_scan_stamp=1.,get_sync_obs=lambda:(None,None)))
 try: e._observe()
 except RuntimeError as exc: assert 'stale' in str(exc)

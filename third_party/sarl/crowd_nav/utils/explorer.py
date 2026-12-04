@@ -43,9 +43,14 @@ class Explorer(object):
             while not done:
                 action = self.robot.act(ob)
                 ob, reward, done, info = self.env.step(action)
-                states.append(self.robot.policy.last_state)
-                actions.append(action)
-                rewards.append(reward)
+                # Some adapters can identify an already-terminal reset state
+                # before applying the first command. Such a terminal outcome
+                # belongs in evaluation counts, but the sampled action did not
+                # cause a transition and must not become a replay target.
+                if getattr(info, 'action_executed', True):
+                    states.append(self.robot.policy.last_state)
+                    actions.append(action)
+                    rewards.append(reward)
 
                 if isinstance(info, Danger):
                     too_close += 1
@@ -72,7 +77,8 @@ class Explorer(object):
                 if isinstance(info, ReachGoal) or isinstance(info, Collision):
                     # Terminal success/collision targets are defined by SARL reward.
                     self.update_memory(states, actions, rewards, imitation_learning)
-                    stored_episodes += 1
+                    if states:
+                        stored_episodes += 1
                     stored_transitions += len(states)
                 elif isinstance(info, Timeout) and not imitation_learning:
                     # A time limit truncates the rollout; it is not an MDP

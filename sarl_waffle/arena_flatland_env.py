@@ -572,6 +572,10 @@ class PaperArenaFlatland:
         if initial_outcome is not None:
             self._initial_outcome = None
             reward = -0.25 if isinstance(initial_outcome, Collision) else 1.0
+            # No command was published and no physics step occurred. Tell the
+            # SARL collector not to turn the selected (but unapplied) action
+            # into a replay transition.
+            initial_outcome.action_executed = False
             return self.current, reward, True, initial_outcome
         if self.global_time >= self.time_limit:
             return self.current, 0.0, True, Timeout()
