@@ -194,9 +194,17 @@ def main():
                         help="official static podman-remote client mounted inside training containers")
     parser.add_argument("--gpu-passthrough", choices=("direct", "cdi"), default="direct",
                         help="GPU exposure for container jobs; direct supports hosts without CDI")
-    parser.add_argument("--seed", type=int, default=457)
+    seed_group = parser.add_mutually_exclusive_group()
+    seed_group.add_argument("--seed", type=int, default=457,
+                            help="single policy-training seed (default: 457)")
+    seed_group.add_argument("--seeds", type=int, nargs="+",
+                            help="independent policy-training seeds; runs the full matrix once per seed")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    seeds = args.seeds if args.seeds is not None else [args.seed]
+    if (not seeds or len(set(seeds)) != len(seeds)
+            or any(seed < 0 or seed > 0xFFFFFFFF for seed in seeds)):
+        raise ValueError("training seeds must be unique unsigned 32-bit integers")
     image_identity = None
     if args.container_image:
         image_identity = subprocess.check_output(
@@ -238,31 +246,36 @@ def main():
     for spec in matrix["runs"]:
         human = spec["human_preferred_speed_mps"]
         limit = spec["episode_limit_seconds"]
-        for backend in selected_backends:
-          for area in matrix["room_areas_m2"]:
-            # Keep independently trained seeds in separate output/log roots so
-            # multi-seed replication can reuse one campaign directory safely.
-            run_id = (f"sarl_{backend}_s{args.seed}_a{slug(area)}_h{slug(human)}_t{limit}_"
-                      f"dt{slug(matrix['simulation_step_seconds'])}")
-            output = output_root / run_id
-            if output.exists():
-                raise FileExistsError(f"refusing to overwrite {output}")
-            command = [sys.executable, str(TRAINER), "--run-root", str(root),
-                       "--output", str(output), "--seed", str(args.seed),
-                       "--device", args.device, "--human-speed", str(human),
-                       "--backend", backend,
-                       "--room-area-m2", str(area),
-                       "--episode-limit", str(limit), "--time-step",
-                       str(matrix["simulation_step_seconds"])]
-            if backend == "gazebo":
-                command.append("--disable-gate")
-            command = in_container(command, root, args.container_image,
-                                   args.container_runtime, args.gpu_passthrough, args.device,
-                                   image_identity, backend,
-                                   args.gazebo_worker_image if backend == "gazebo" else None,
-                                   args.podman_socket if backend == "gazebo" else None,
-                                   remote_client if backend == "gazebo" else None)
-            launches.append((run_id, command, logs / f"{run_id}.log"))
+        for seed in seeds:
+            for backend in selected_backends:
+                for area in matrix["room_areas_m2"]:
+                    # Keep each policy-training seed in a distinct output/log root.
+                    run_id = (f"sarl_{backend}_s{seed}_a{slug(area)}_h{slug(human)}_t{limit}_"
+                              f"dt{slug(matrix['simulation_step_seconds'])}")
+                    output = output_root / run_id
+                    if output.exists():
+                        raise FileExistsError(f"refusing to overwrite {output}")
+                    command = [sys.executable, str(TRAINER), "--run-root", str(root),
+                               "--output", str(output), "--seed", str(seed),
+                               "--device", args.device, "--human-speed", str(human),
+                               "--backend", backend,
+                               "--room-area-m2", str(area),
+                               "--episode-limit", str(limit), "--time-step",
+                               str(matrix["simulation_step_seconds"])]
+                    if backend == "gazebo":
+                        command.append("--disable-gate")
+                    command = in_container(command, root, args.container_image,
+                                           args.container_runtime, args.gpu_passthrough, args.device,
+                                           image_identity, backend,
+                                           args.gazebo_worker_image if backend == "gazebo" else None,
+                                           args.podman_socket if backend == "gazebo" else None,
+                                           remote_client if backend == "gazebo" else None)
+                    launches.append((run_id, command, logs / f"{run_id}.log"))
+
+    expected_launches = (len(matrix["runs"]) * len(selected_backends)
+                         * len(matrix["room_areas_m2"]) * len(seeds))
+    if len(launches) != expected_launches:
+        raise RuntimeError("prepared sweep does not cover every selected seed/configuration")
 
     if args.dry_run:
         for run_id, command, log in launches:

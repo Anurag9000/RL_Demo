@@ -37,6 +37,7 @@ class CrowdSim(gym.Env):
         self.case_capacity = None
         self.case_size = None
         self.case_counter = None
+        self.last_case_seed = None
         self.randomize_attributes = None
         self.train_val_sim = None
         self.test_sim = None
@@ -296,7 +297,8 @@ class CrowdSim(gym.Env):
                               'val': 0, 'test': self.case_capacity['val']}
             self.robot.set(0, -self.circle_radius, 0, self.circle_radius, 0, 0, np.pi / 2)
             if self.case_counter[phase] >= 0:
-                np.random.seed(counter_offset[phase] + self.case_counter[phase])
+                self.last_case_seed = counter_offset[phase] + self.case_counter[phase]
+                np.random.seed(self.last_case_seed)
                 if phase in ['train', 'val']:
                     human_num = self.human_num if self.robot.policy.multiagent_training else 1
                     self.generate_random_human_position(human_num=human_num, rule=self.train_val_sim)
@@ -306,6 +308,7 @@ class CrowdSim(gym.Env):
                 self.case_counter[phase] = (self.case_counter[phase] + 1) % self.case_size[phase]
             else:
                 assert phase == 'test'
+                self.last_case_seed = None
                 if self.case_counter[phase] == -1:
                     # for debugging purposes
                     self.human_num = 3

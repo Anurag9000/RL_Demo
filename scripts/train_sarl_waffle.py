@@ -146,28 +146,38 @@ def policy_for(cfg, device):
     return policy
 
 
-def evaluate(env, robot, policy, episodes, phase="val"):
+def evaluate(env, robot, policy, episodes, phase="val", first_case=None):
     if phase not in ("val", "test") or episodes <= 0:
         raise ValueError("evaluation requires val/test phase and a positive episode count")
+    if first_case is not None and (phase != "test" or first_case < 0):
+        raise ValueError("explicit evaluation case ranges are supported only for nonnegative test cases")
     policy.set_phase(phase)
     robot.set_policy(policy)
     success = collision = 0
     scenario_ids = []
-    for _ in range(episodes):
-        state, done = env.reset(phase), False
+    scenario_seeds = []
+    for index in range(episodes):
+        case_index = None if first_case is None else first_case + index
+        state = env.reset(phase) if case_index is None else env.reset(phase, case_index=case_index)
+        done = False
         case_id = getattr(env.scenarios, "last_case_id", None)
         if case_id is not None:
             scenario_ids.append(case_id)
+        case_seed = getattr(env.scenarios, "last_case_seed", None)
+        if case_seed is not None:
+            scenario_seeds.append(int(case_seed))
         while not done:
             state, _, done, info = env.step(robot.act(state))
         success += isinstance(info, ReachGoal)
         collision += isinstance(info, Collision)
     if scenario_ids and (len(scenario_ids) != episodes or len(set(scenario_ids)) != episodes):
         raise RuntimeError("evaluation phase repeated a scenario ID within one evaluation pass")
+    if scenario_seeds and (len(scenario_seeds) != episodes or len(set(scenario_seeds)) != episodes):
+        raise RuntimeError("evaluation repeated a deterministic scenario-generation seed")
     return {"phase": phase, "episodes": episodes, "successes": success, "collisions": collision,
             "timeouts": episodes - success - collision,
             "success_rate": success/episodes, "collision_rate": collision/episodes,
-            "scenario_ids": scenario_ids}
+            "scenario_ids": scenario_ids, "scenario_generation_seeds": scenario_seeds}
 
 
 def save(path, value):
@@ -345,6 +355,8 @@ def main():
               "observation":"odom and DR-SPAAM tracker", "lookahead":"tracked constant velocity",
               "action":"differential drive",
               "scenarios":"upstream SARL train/validation regime: five circle-crossing humans; compact-room angular noise disabled to keep all bodies inside room",
+              "heldout_test_bank_count":2,"heldout_test_episodes_per_bank":500,
+              "heldout_test_episodes":1000,
               "probe_steps":args.probe_steps,"status":"starting"}
     config_identity = {"seed": args.seed, "backend": args.backend, "episode_limit": args.episode_limit,
                        "room_area_m2": args.room_area_m2, "human_count": 5,
@@ -374,7 +386,9 @@ def main():
         "validation_success_rate_min": .9,
         "validation_collision_rate_max": .05,
         "validation_streak_required": 3,
-        "heldout_test_episodes": 500,
+        "heldout_test_bank_count": 2,
+        "heldout_test_episodes_per_bank": 500,
+        "heldout_test_episodes": 1000,
     }
     if args.backend == "gazebo":
         config_identity["gazebo_worker_image_id"] = os.environ.get("WAFFLE_GAZEBO_PODMAN_IMAGE")
@@ -413,7 +427,7 @@ def main():
     else:
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     policy=policy_for(cfg,device)
-    if backend == "arena_flatland":
+    if args.backend == "arena_flatland":
         # Arena Tween2 pedestrians follow fixed yoyo routes and do not react
         # reciprocally to the robot. Keep the ORCA expert for Gazebo, whose
         # SARL pedestrians are simulated as ORCA agents.
@@ -566,7 +580,25 @@ def main():
                 write_json_atomic(output / "manifest.json", manifest)
                 return
         save(output / "converged_model.pt",policy.model.state_dict())
-        heldout = evaluate(env, robot, policy, 500, phase="test")
+        heldout_banks = [evaluate(env, robot, policy, 500, phase="test", first_case=bank * 500)
+                         for bank in range(2)]
+        heldout_ids = [case for bank in heldout_banks for case in bank["scenario_ids"]]
+        heldout_seeds = [seed for bank in heldout_banks
+                         for seed in bank["scenario_generation_seeds"]]
+        if len(heldout_ids) != 1000 or len(set(heldout_ids)) != 1000:
+            raise RuntimeError("held-out evaluation banks do not contain 1000 distinct scenarios")
+        if len(heldout_seeds) != 1000 or len(set(heldout_seeds)) != 1000:
+            raise RuntimeError("held-out evaluation banks do not contain 1000 distinct scenario seeds")
+        heldout_successes = sum(bank["successes"] for bank in heldout_banks)
+        heldout_collisions = sum(bank["collisions"] for bank in heldout_banks)
+        heldout = {"phase": "test", "episodes": 1000,
+                   "successes": heldout_successes, "collisions": heldout_collisions,
+                   "timeouts": 1000 - heldout_successes - heldout_collisions,
+                   "success_rate": heldout_successes / 1000,
+                   "collision_rate": heldout_collisions / 1000,
+                   "scenario_ids": heldout_ids,
+                   "scenario_generation_seeds": heldout_seeds,
+                   "scenario_seed_banks": heldout_banks}
         heldout["seed"] = args.seed
         heldout["training_backend"] = args.backend
         heldout["training_room_area_m2"] = args.room_area_m2
@@ -575,6 +607,7 @@ def main():
         write_json_atomic(output / "heldout_test.json", heldout)
         manifest["heldout_test_status"] = "completed"
         manifest["heldout_test_episodes"] = heldout["episodes"]
+        manifest["heldout_test_bank_count"] = len(heldout_banks)
         manifest["heldout_test_successes"] = heldout["successes"]
         manifest["heldout_test_collisions"] = heldout["collisions"]
         manifest["heldout_test_timeouts"] = heldout["timeouts"]

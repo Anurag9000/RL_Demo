@@ -48,9 +48,9 @@ print('PASS gazebo final-step collision, goal and timeout priority')
 from sarl_waffle.scenarios import PaperScenarios
 class FakeScenario:
  def __init__(self):
-  self.case_counter={'train':0}; self.case_size={'train':100}; self.robot=N(px=0,py=0,theta=0,gx=0,gy=1); self.humans=[]; self.discomfort_dist=.2
+  self.case_counter={'train':0}; self.case_size={'train':100}; self.robot=N(px=0,py=0,theta=0,gx=0,gy=1); self.humans=[]; self.discomfort_dist=.2; self.last_case_seed=None
  def reset(self,phase,test_case=None):
-  np.random.seed(17); np.random.random(20); self.case_counter[phase]+=1
+  np.random.seed(17); np.random.random(20); self.last_case_seed=17; self.case_counter[phase]+=1
 p=PaperScenarios.__new__(PaperScenarios); p.env=FakeScenario()
 np.random.seed(765); state=np.random.get_state(); expected=np.random.random(4); np.random.set_state(state)
 p.generate('train'); assert np.array_equal(np.random.random(4),expected)
@@ -100,7 +100,7 @@ print('PASS stale scan is rejected')
 collector=N(_subgoal=N(x=0.,y=1.),_first_sync_obs=True,
             call_service_takeSimStep=lambda *a,**k:None,
             _scan=N(ranges=[1.]),_robot_pose=N(x=0.,y=0.))
-e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.tracker=Tracker(); e.cfg=N(robot=N(radius=.208)); e.scenarios=N(generate=lambda phase:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:collector.call_service_takeSimStep(.5),observation_collector=collector); e._observe=lambda:'ready'
+e=PaperArenaFlatland.__new__(PaperArenaFlatland); e.engine=None; e.track_slots=5; e.tracker=Tracker(); e.cfg=N(robot=N(radius=.208)); e.scenarios=N(generate=lambda phase,case=None:{'robot_goal':[0.,4.]}); e.Pose2D=lambda x,y,theta:N(x=x,y=y,theta=theta); e.env=N(reset=lambda:collector.call_service_takeSimStep(.5),observation_collector=collector); e._observe=lambda:'ready'
 assert e.reset('train')=='ready'
 assert (e.env.observation_collector._subgoal.x,e.env.observation_collector._subgoal.y)==(0.,4.)
 assert e.env.observation_collector._first_sync_obs is False

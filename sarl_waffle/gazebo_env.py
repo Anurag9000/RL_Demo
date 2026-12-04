@@ -31,11 +31,11 @@ class PaperGazebo:
         self.time_limit = config.env.time_limit
         self.time_step = config.env.time_step
         self.global_time = 0.
-        self.case_size = {"val": 100, "test": 500}
+        self.case_size = {"val": 100, "test": 1000}
         self.current = None
 
-    def reset(self, phase):
-        case = self.scenarios.generate(phase)
+    def reset(self, phase, case_index=None):
+        case = self.scenarios.generate(phase, case=case_index)
         obs = self.world.reset(case)
         self.global_time = 0.
         self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius,

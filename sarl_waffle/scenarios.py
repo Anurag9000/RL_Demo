@@ -23,6 +23,9 @@ class PaperScenarios:
         config.set("humans", "v_pref", str(human_speed))
         config.set("env", "time_limit", str(int(time_limit)))
         config.set("env", "time_step", str(float(time_step)))
+        # Two disjoint 500-case held-out banks fit within CrowdSim's reserved
+        # 1000-case test seed capacity, leaving train seed offsets unchanged.
+        config.set("env", "test_size", "1000")
         self.env = CrowdSim()
         half = float(room_area_m2) ** .5 / 2.
         # SARL's train/validation reset uses five circle-crossing humans on
@@ -45,6 +48,7 @@ class PaperScenarios:
         # training-case sequence.
         self.env.case_counter['train'] = (int(seed) * 100000) % self.env.case_size['train']
         self.last_case_id = None
+        self.last_case_seed = None
         robot = Robot(config, "robot")
         robot.set_policy(SimpleNamespace(multiagent_training=True, kinematics="unicycle",
                                          time_step=float(time_step)))
@@ -119,8 +123,10 @@ class PaperScenarios:
         robot = self.env.robot
         case_id = (self.env.case_counter[phase] - 1) % self.env.case_size[phase]
         self.last_case_id = "paper-" + phase + "-" + str(case_id)
+        self.last_case_seed = self.env.last_case_seed
         return dict(id=self.last_case_id,
                     split="validation" if phase == "val" else phase,
+                    scenario_seed=self.last_case_seed,
                     robot_start=[float(robot.px),float(robot.py),float(robot.theta)],
                     robot_goal=[float(robot.gx),float(robot.gy)], rectangles_m=[],
                     humans=[dict(start=[float(h.px),float(h.py)], radius=float(h.radius),

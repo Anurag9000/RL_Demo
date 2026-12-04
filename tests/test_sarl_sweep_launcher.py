@@ -35,6 +35,26 @@ class SweepContainerRoutingTests(unittest.TestCase):
             self.assertTrue({row["run_id"] for row in rows[0]}.isdisjoint(
                 {row["run_id"] for row in rows[1]}))
 
+    def test_multi_seed_dry_run_covers_full_matrix_once_per_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = io.StringIO()
+            with mock.patch("sys.stdout", output), mock.patch(
+                    "sys.argv", ["launch_sarl_waffle_sweep.py", "--run-root", str(root),
+                                 "--device", "cpu", "--backend", "arena_flatland",
+                                 "--seeds", "457", "458", "--dry-run"]):
+                main()
+            rows = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual(len(rows), 84)
+            self.assertEqual(len({row["run_id"] for row in rows}), 84)
+            for seed in (457, 458):
+                batch = [row for row in rows if f"_s{seed}_" in row["run_id"]]
+                self.assertEqual(len(batch), 42)
+                self.assertTrue(all("--seed" in row["command"] and
+                                    str(seed) == row["command"][row["command"].index("--seed") + 1]
+                                    for row in batch))
+            self.assertTrue(all("_a" in row["run_id"] for row in rows))
+
     def test_prepared_jobs_execute_one_at_a_time_and_stop_after_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

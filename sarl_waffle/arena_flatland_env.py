@@ -117,7 +117,7 @@ class PaperArenaFlatland:
         self.sensor_sync_slop_s = 0.05  # pinned Arena ObservationCollector setting
         self.sensor_max_age_s = 0.20   # two 10 Hz LDS periods
         self.global_time = 0.0
-        self.case_size = {"val": 100, "test": 500}
+        self.case_size = {"val": 100, "test": 1000}
         self.current = None
         self.last_sensor_summary = {}
         self.human_radius = float(config.humans.radius)
@@ -427,8 +427,8 @@ class PaperArenaFlatland:
                                    retain_predicted=True, max_range=self.cfg.robot.sensor_range)
         return self.current
 
-    def reset(self, phase):
-        case = self.scenarios.generate(phase)
+    def reset(self, phase, case_index=None):
+        case = self.scenarios.generate(phase, case=case_index)
         self._next_case = case
         if self.engine is not None:
             self.engine.reset()
