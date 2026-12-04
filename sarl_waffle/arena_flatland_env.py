@@ -470,41 +470,61 @@ class PaperArenaFlatland:
         return self.current
 
     def reset(self, phase, case_index=None):
-        case = self.scenarios.generate(phase, case=case_index)
-        self._next_case = case
-        if self.engine is not None:
-            self.engine.reset()
-        self.tracker = Tracker(self.track_slots)
-        self.global_time = 0.0
-        expected = case["robot_goal"]
-        self._goal_pose = self.Pose2D(float(expected[0]), float(expected[1]), 0.0)
-        # FlatlandEnv.reset() itself collects an observation. Arena's default
-        # collector returns the first matched pair in its queue, which can be
-        # stale after reset-time world stepping. SARL always requires the
-        # newest pair, including for the initial observation.
-        self.env.observation_collector._first_sync_obs = False
-        # FlatlandEnv.reset() calls get_observations(), which normally advances
-        # the world by a full policy interval. Do not move freshly spawned
-        # pedestrians for 0.5 s before SARL's first action. _reset_episode's
-        # short 0.1 s spawn-settling interval remains part of simulator reset.
-        collector = self.env.observation_collector
-        from unittest.mock import patch
-        with patch.object(collector, "call_service_takeSimStep",
-                          lambda *_args, **_kwargs: None):
-            self.env.reset()
-        # The plan manager can publish an intermediate navigation subgoal for
-        # long routes. SARL's goal feature and terminal reward must use the
-        # requested endpoint, so restore it after each planner callback.
-        set_sarl_final_goal(self.env.observation_collector, self._goal_pose)
-        state = self._observe()
-        self._initial_outcome = classify_initial_terminal(
-            self.env.observation_collector._scan.ranges,
-            self.env.observation_collector._robot_pose,
-            self._goal_pose,
-            self.cfg.robot.radius,
-            self.cfg.robot.radius,
-        )
-        return state
+        retry_case_index = case_index
+        self.last_reset_sensor_retries = 0
+        for attempt in range(3):
+            case = self.scenarios.generate(phase, case=retry_case_index)
+            self._next_case = case
+            if self.engine is not None:
+                self.engine.reset()
+            self.tracker = Tracker(self.track_slots)
+            self.global_time = 0.0
+            expected = case["robot_goal"]
+            self._goal_pose = self.Pose2D(float(expected[0]), float(expected[1]), 0.0)
+            # FlatlandEnv.reset() itself collects an observation. Arena's
+            # default collector returns the first matched pair in its queue,
+            # which can be stale after reset-time world stepping. SARL always
+            # requires the newest pair, including for the initial observation.
+            self.env.observation_collector._first_sync_obs = False
+            # Do not move freshly spawned pedestrians for a full policy
+            # interval before SARL's first action. The task's 0.1 s
+            # spawn-settling interval remains part of simulator reset.
+            collector = self.env.observation_collector
+            from unittest.mock import patch
+            with patch.object(collector, "call_service_takeSimStep",
+                              lambda *_args, **_kwargs: None):
+                self.env.reset()
+            # The plan manager can publish an intermediate navigation
+            # subgoal for long routes. Restore SARL's requested endpoint.
+            set_sarl_final_goal(collector, self._goal_pose)
+            try:
+                state = self._observe()
+            except RuntimeError as exc:
+                # Under host scheduling delays the first post-reset scan may
+                # already exceed the strict 200 ms age bound. Never relax the
+                # bound or act on that scan: reset the *same deterministic
+                # scenario* and obtain another fresh synchronized pair. If
+                # three attempts fail, preserve the original fail-closed
+                # exception so the caller cannot train on invalid input.
+                if "sensor freshness validation" not in str(exc) or attempt == 2:
+                    self.last_sensor_summary["reset_sensor_retry_count"] = self.last_reset_sensor_retries
+                    raise
+                self.last_reset_sensor_retries += 1
+                self.last_sensor_summary["reset_sensor_retry_count"] = self.last_reset_sensor_retries
+                try:
+                    retry_case_index = int(case["id"].rsplit("-", 1)[1])
+                except (KeyError, ValueError, AttributeError):
+                    raise RuntimeError(
+                        "cannot retry stale Flatland reset without a stable scenario index"
+                    ) from exc
+                continue
+            self._initial_outcome = classify_initial_terminal(
+                collector._scan.ranges, collector._robot_pose, self._goal_pose,
+                self.cfg.robot.radius, self.cfg.robot.radius,
+            )
+            self.last_sensor_summary["reset_sensor_retry_count"] = self.last_reset_sensor_retries
+            return state
+        raise RuntimeError("unreachable Flatland reset retry state")
 
     def step(self, action):
         # A terminal state can already exist at the first valid reset

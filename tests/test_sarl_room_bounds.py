@@ -56,6 +56,22 @@ class SARLRoomBoundsTests(unittest.TestCase):
                         ):
                             self.assertLessEqual(abs(x) + radius, half - .039)
                             self.assertLessEqual(abs(y) + radius, half - .039)
+                        sx, sy, heading = case["robot_start"]
+                        gx, gy = case["robot_goal"]
+                        self.assertGreaterEqual(
+                            half - max(abs(sx), abs(sy)),
+                            robot_radius + RESET_CLEARANCE_M - 1e-9,
+                        )
+                        self.assertAlmostEqual(
+                            math.hypot(gx - sx, gy - sy),
+                            2. * (half - max(robot_radius, .3) - .04),
+                            places=7,
+                        )
+                        self.assertAlmostEqual(
+                            math.atan2(math.sin(math.atan2(gy - sy, gx - sx) - heading),
+                                       math.cos(math.atan2(gy - sy, gx - sx) - heading)),
+                            0., places=7,
+                        )
                         self.assertEqual(len(case["humans"]), 5)
                         self.assertAlmostEqual(case["robot_start"][1],
                                                -case["robot_goal"][1])

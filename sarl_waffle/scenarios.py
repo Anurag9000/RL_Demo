@@ -73,6 +73,7 @@ class PaperScenarios:
         radius = float(self.env.circle_radius)
         robot_radius = float(self.env.robot.radius)
         human_radius = float(self.env.config.getfloat("humans", "radius"))
+        room_half = float(self.room_half_extent)
         epsilon = 1e-3
         reset_margin = float(self.env.discomfort_dist)
         human_separation = 2. * human_radius + reset_margin + epsilon
@@ -96,8 +97,27 @@ class PaperScenarios:
             raise ValueError("room is too small for configured SARL circle-crossing reset margin")
         if slack < 0.:
             slack = 0.
+        # CrowdSim.reset() always places the robot at (0, -radius), which
+        # leaves only the humans' 4 cm wall margin at the robot spawn.  The
+        # Gazebo stopping/turning gate requires robot-radius + its 15 cm
+        # reserve, so this geometry can make every first action inadmissible
+        # and permanently pin the robot at the wall.  Keep the paper circle
+        # radius (and therefore the exact start-to-goal distance) but choose
+        # a reproducibly sampled point on it with the configured robot wall
+        # reserve.  The goal remains antipodal and the robot faces it.
+        robot_wall_center_limit = room_half - robot_radius - reset_margin
+        candidate_angles = np.linspace(0., 2. * math.pi, 8192, endpoint=False)
+        wall_safe_angles = candidate_angles[
+            (np.abs(radius * np.cos(candidate_angles)) <= robot_wall_center_limit + 1e-12)
+            & (np.abs(radius * np.sin(candidate_angles)) <= robot_wall_center_limit + 1e-12)
+        ]
+        if wall_safe_angles.size == 0:
+            raise ValueError("room cannot fit the robot with the configured reset wall clearance")
+        robot_angle = float(np.random.choice(wall_safe_angles))
+        robot_x, robot_y = radius * math.cos(robot_angle), radius * math.sin(robot_angle)
+        self.env.robot.set(robot_x, robot_y, -robot_x, -robot_y, 0., 0.,
+                           math.atan2(-robot_y, -robot_x))
         gaps = minimum_gaps + slack * np.random.dirichlet(np.ones(human_num + 1))
-        robot_angle = math.atan2(float(self.env.robot.py), float(self.env.robot.px))
         angles = []
         for gap in gaps[:-1]:
             robot_angle += float(gap)

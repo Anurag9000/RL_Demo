@@ -10,10 +10,12 @@ It does not train or change the SARL policy or simulator configuration.
 """
 import argparse
 import hashlib
-import itertools
 import json
 import math
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -95,7 +97,24 @@ def run_cell(run_root, output_root, area, speed, case_ids, seed, device,
         with cases_path.open("w") as case_log, rows_path.open("w") as rows_log:
             for executed_horizon in executed_horizons:
               for case_id in case_ids:
-                state = env.reset("val", case_index=case_id)
+                try:
+                    state = env.reset("val", case_index=case_id)
+                except RuntimeError as exc:
+                    if "sensor freshness validation" not in str(exc):
+                        raise
+                    case = env._next_case
+                    summaries.append({
+                        "case_id": None if case is None else case["id"],
+                        "case_index": case_id,
+                        "executed_teacher_horizon_s": executed_horizon,
+                        "steps": 0, "label_disagreements": 0,
+                        "reversal_window_steps": 0,
+                        "outcome": "sensor_freshness_rejected",
+                        "sensor_error": str(exc),
+                        "reset_retries": getattr(env, "last_reset_sensor_retries", 0),
+                        "sensor_summary": getattr(env, "last_sensor_summary", {}),
+                    })
+                    continue
                 case = env._next_case
                 entry = {"area_m2": area, "human_speed_mps": speed,
                          "executed_teacher_horizon_s": executed_horizon,
@@ -201,6 +220,8 @@ def main():
     parser.add_argument("--executed-horizons", type=float, nargs="+", default=[0.5, 2.0])
     parser.add_argument("--seed", type=int, default=457)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--single-cell-worker", action="store_true",
+                        help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = args.run_root.resolve(strict=True)
     output_root = args.output_root.resolve()
@@ -212,14 +233,42 @@ def main():
         raise ValueError("case IDs must be unique nonnegative integers")
     if not args.executed_horizons or any(h not in (0.5, 2.0) for h in args.executed_horizons):
         raise ValueError("executed horizons must be 0.5 and/or 2.0 seconds")
+    if args.single_cell_worker:
+        if len(cells) != 1:
+            raise ValueError("single-cell worker requires exactly one room/speed cell")
+        if output_root.exists():
+            raise FileExistsError(str(output_root))
+        output_root.mkdir(parents=True)
+        area, speed = next(iter(cells))
+        summary = run_cell(root, output_root, area, speed,
+                           args.case_ids, args.seed, args.device,
+                           args.executed_horizons)
+        (output_root / "summary.json").write_text(
+            json.dumps(summary, indent=2, sort_keys=True) + "\n")
+        print(json.dumps({"output_root": str(output_root), "cells": 1,
+                          "episodes": len(summary["episodes"])}, sort_keys=True),
+              flush=True)
+        return
+
     if output_root.exists():
         raise FileExistsError(str(output_root))
     output_root.mkdir(parents=True)
     all_summaries = []
+    # Each Flatland cell starts and stops an isolated ROS master. rospy caches
+    # its master proxy and init_node state process-wide, so reusing this Python
+    # process across cells sends parameters to a dead master (and cannot
+    # initialize FlatlandEnv a second time). Run every cell in a fresh child.
     for area, speed in sorted(cells):
-        all_summaries.append(run_cell(root, output_root, area, speed,
-                                      args.case_ids, args.seed, args.device,
-                                      args.executed_horizons))
+        cell_root = output_root / ("cell_a%g_h%g" % (area, speed))
+        command = [sys.executable, str(Path(__file__).resolve()),
+                   "--run-root", str(root), "--output-root", str(cell_root),
+                   "--areas", str(area), "--speeds", str(speed),
+                   "--case-ids", *map(str, args.case_ids),
+                   "--executed-horizons", *map(str, args.executed_horizons),
+                   "--seed", str(args.seed), "--device", args.device,
+                   "--single-cell-worker"]
+        subprocess.run(command, check=True, env=os.environ.copy())
+        all_summaries.append(json.loads((cell_root / "summary.json").read_text()))
     (output_root / "summary.json").write_text(
         json.dumps({"cells": all_summaries}, indent=2, sort_keys=True) + "\n")
     print(json.dumps({"output_root": str(output_root),
