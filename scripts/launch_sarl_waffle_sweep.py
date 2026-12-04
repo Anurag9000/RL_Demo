@@ -240,7 +240,9 @@ def main():
         limit = spec["episode_limit_seconds"]
         for backend in selected_backends:
           for area in matrix["room_areas_m2"]:
-            run_id = (f"sarl_{backend}_a{slug(area)}_h{slug(human)}_t{limit}_"
+            # Keep independently trained seeds in separate output/log roots so
+            # multi-seed replication can reuse one campaign directory safely.
+            run_id = (f"sarl_{backend}_s{args.seed}_a{slug(area)}_h{slug(human)}_t{limit}_"
                       f"dt{slug(matrix['simulation_step_seconds'])}")
             output = output_root / run_id
             if output.exists():

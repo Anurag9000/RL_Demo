@@ -1,4 +1,6 @@
 import socket
+import json
+import io
 import sys
 import tempfile
 import unittest
@@ -7,10 +9,32 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.launch_sarl_waffle_sweep import (ROOT, ensure_gazebo_worker,
-                                              execute_sequential, in_container)
+                                              execute_sequential, in_container, main)
 
 
 class SweepContainerRoutingTests(unittest.TestCase):
+    def test_dry_run_namespaces_outputs_by_training_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows = []
+            for seed in (457, 458):
+                output = io.StringIO()
+                with mock.patch("sys.stdout", output), mock.patch(
+                        "sys.argv", ["launch_sarl_waffle_sweep.py", "--run-root", str(root),
+                                     "--device", "cpu", "--backend", "arena_flatland",
+                                     "--seed", str(seed), "--dry-run"]):
+                    main()
+                rows.append([json.loads(line) for line in output.getvalue().splitlines()])
+            self.assertEqual(len(rows[0]), 42)
+            self.assertEqual(len(rows[1]), 42)
+            for seed, batch in zip((457, 458), rows):
+                self.assertEqual(len({row["run_id"] for row in batch}), 42)
+                self.assertTrue(all(f"_s{seed}_" in row["run_id"] for row in batch))
+                self.assertTrue(all(f"/experiments/{row['run_id']}" in " ".join(row["command"])
+                                    for row in batch))
+            self.assertTrue({row["run_id"] for row in rows[0]}.isdisjoint(
+                {row["run_id"] for row in rows[1]}))
+
     def test_prepared_jobs_execute_one_at_a_time_and_stop_after_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
