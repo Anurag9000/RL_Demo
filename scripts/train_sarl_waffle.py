@@ -32,7 +32,8 @@ from sarl_waffle.flatland_expert import FlatlandScriptedCrowdExpert
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
-from sarl_waffle.checkpoint import capture as capture_checkpoint, restore as restore_checkpoint, file_digests, SCHEMA
+from sarl_waffle.checkpoint import (capture as capture_checkpoint, restore as restore_checkpoint,
+                                   file_digests, tree_files, SCHEMA)
 from sarl_waffle.training_schedule import (MAX_RL_EPISODES, EPSILON_DECAY_EPISODES, VALIDATION_INTERVAL_EPISODES,
     VALIDATION_EPISODES, VALIDATION_TARGET_STREAK, rl_training_stop_reason)
 
@@ -302,6 +303,48 @@ def write_validation_record(path, record):
     os.replace(tmp, path)
 
 
+def reconcile_validation_records(path, checkpoint_episode, checkpoint_record):
+    """Make validation history agree with the durable recovery boundary."""
+    if (type(checkpoint_episode) is not int or checkpoint_episode < -1
+            or ((checkpoint_episode == -1) != (checkpoint_record is None))
+            or (checkpoint_record is not None
+                and (not isinstance(checkpoint_record, dict)
+                     or checkpoint_record.get("episode") != checkpoint_episode))):
+        raise ValueError("invalid checkpoint validation boundary")
+    path = Path(path)
+    records = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            existing = json.loads(line)
+            episode = existing.get("episode")
+            if type(episode) is not int or episode < 0:
+                raise ValueError("validation log row has an invalid episode index")
+            if episode > checkpoint_episode:
+                continue
+            if episode in records and records[episode] != existing:
+                raise ValueError("validation log contains conflicting duplicate episode")
+            records[episode] = existing
+    if checkpoint_record is not None:
+        episode = checkpoint_episode
+        if episode in records and records[episode] != checkpoint_record:
+            raise ValueError("checkpoint validation record conflicts with durable log")
+        records[episode] = checkpoint_record
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w") as stream:
+        for episode in sorted(records):
+            stream.write(json.dumps(records[episode], sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(tmp, path)
+    directory_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def write_json_atomic(path, value):
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -356,6 +399,7 @@ def main():
     env,robot,cfg=environment(root,output,args.seed,device,args.episode_limit,
                               args.human_speed,args.time_step,args.disable_gate,args.backend,args.room_area_m2)
     manifest={"method":"LM-SARL", "paper":"arxiv:1809.08835", "seed":args.seed,
+              "device":str(device),
               "upstream_commit":"20d678085c06831e658a65b9e20c8bb6f6ecdc10",
               "optimizer":"Adam (paper; upstream release uses SGD)",
               "imitation_episodes":3000,"imitation_epochs":50,"imitation_lr":.01,
@@ -395,7 +439,8 @@ def main():
               "probe_simulated_duration_s":None,
               "probe_terminal_outcome":"not_run",
               "status":"starting"}
-    config_identity = {"seed": args.seed, "backend": args.backend, "episode_limit": args.episode_limit,
+    config_identity = {"seed": args.seed, "backend": args.backend, "device":str(device),
+                       "episode_limit": args.episode_limit,
                        "room_area_m2": args.room_area_m2, "human_count": 5,
                        "human_radius_m": .3, "human_speed": args.human_speed,
                        "robot_speed_mps": .2, "robot_command_limit_mps": .2,
@@ -458,8 +503,9 @@ def main():
     else:
         import rospkg
         identity_files['arena_waffle_model'] = Path(rospkg.RosPack().get_path('simulator_setup')) / 'robot/waffle_pi.model.yaml'
-        identity_files['arena_map'] = (ROOT / 'mission/arena_maps' /
-            ('waffle_train_%gm2' % args.room_area_m2) / 'map.world.yaml')
+        arena_map = (ROOT / 'mission/arena_maps' /
+                     ('waffle_train_%gm2' % args.room_area_m2))
+        identity_files.update(tree_files(arena_map, 'arena_map'))
     config_identity['file_sha256'] = file_digests(identity_files)
     resume_state = None
     if args.resume:
@@ -531,8 +577,8 @@ def main():
              last_validation_record) = restore_checkpoint(
                 resume_state, policy.model, trainer.optimizer, explorer.target_model,
                 memory, env.scenarios, backend_world)
-            if last_validation_record is not None:
-                write_validation_record(output / "validation.jsonl", last_validation_record)
+            reconcile_validation_records(output / "validation.jsonl",
+                                         last_validation_episode, last_validation_record)
         def save_recovery(stage, episode, streak):
             state = capture_checkpoint(stage, episode, streak, policy.model, trainer.optimizer,
                                        explorer.target_model, memory, env.scenarios, backend_world,

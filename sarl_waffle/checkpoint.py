@@ -11,6 +11,12 @@ import numpy as np
 import torch
 
 SCHEMA = 'sarl_episode_checkpoint_v2'
+CHECKPOINT_FIELDS = {
+    'schema', 'stage', 'episode', 'streak', 'last_validation_episode',
+    'last_validation_record', 'model', 'optimizer', 'target_model', 'memory',
+    'memory_position', 'memory_capacity', 'case_counter', 'numpy_rng',
+    'python_rng', 'torch_rng', 'cuda_rng', 'backend_rng', 'backend_episode',
+}
 
 
 def file_digests(paths):
@@ -28,15 +34,34 @@ def file_digests(paths):
     return result
 
 
+def tree_files(directory, prefix):
+    """Return every regular file under a simulator asset directory for identity hashing."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        raise FileNotFoundError('checkpoint identity directory missing: %s' % directory)
+    files = {prefix + '/' + path.relative_to(directory).as_posix(): path
+             for path in sorted(directory.rglob('*')) if path.is_file()}
+    if not files:
+        raise FileNotFoundError('checkpoint identity directory contains no files: %s' % directory)
+    return files
+
+
 def capture(stage, episode, streak, model, optimizer, target_model, memory, scenarios,
             backend_world=None, last_validation_episode=-1, last_validation_record=None):
-    if (stage not in ('imitation_data', 'reinforcement_learning') or episode < 0 or streak < 0
-            or last_validation_episode < -1):
+    if (stage not in ('imitation_data', 'reinforcement_learning')
+            or type(episode) is not int or episode < 0
+            or type(streak) is not int or streak < 0
+            or type(last_validation_episode) is not int or last_validation_episode < -1
+            or last_validation_episode > episode):
         raise ValueError('invalid checkpoint progress')
-    if last_validation_record is not None:
-        if (last_validation_episode < 0
-                or last_validation_record.get('episode') != last_validation_episode):
-            raise ValueError('validation checkpoint record does not match its episode')
+    if ((last_validation_episode == -1) != (last_validation_record is None)
+            or (last_validation_record is not None
+                and (not isinstance(last_validation_record, dict)
+                     or last_validation_record.get('episode') != last_validation_episode))
+            or (streak > 0 and last_validation_record is None)
+            or (stage == 'imitation_data'
+                and (last_validation_episode != -1 or streak != 0))):
+        raise ValueError('validation checkpoint progress is inconsistent')
     if stage == 'reinforcement_learning' and target_model is None:
         raise ValueError('RL checkpoint requires a target model')
     return {
@@ -58,14 +83,26 @@ def capture(stage, episode, streak, model, optimizer, target_model, memory, scen
 
 
 def restore(state, model, optimizer, target_model, memory, scenarios, backend_world=None):
+    if not isinstance(state, dict) or CHECKPOINT_FIELDS - state.keys():
+        raise ValueError('unsupported or incomplete SARL checkpoint')
     if state.get('schema') != SCHEMA:
         raise ValueError('unsupported or incomplete SARL checkpoint')
-    if ('last_validation_episode' not in state or 'last_validation_record' not in state
-            or state['last_validation_episode'] < -1):
+    if (state.get('stage') not in ('imitation_data', 'reinforcement_learning')
+            or type(state.get('episode')) is not int or state['episode'] < 0
+            or type(state.get('streak')) is not int or state['streak'] < 0
+            or type(state.get('last_validation_episode')) is not int
+            or state['last_validation_episode'] < -1
+            or state['last_validation_episode'] > state['episode']
+            or 'last_validation_record' not in state):
         raise ValueError('checkpoint is missing validation progress')
     record = state['last_validation_record']
-    if record is not None and (state['last_validation_episode'] < 0
-                               or record.get('episode') != state['last_validation_episode']):
+    if ((state['last_validation_episode'] == -1) != (record is None)
+            or (record is not None
+                and (not isinstance(record, dict)
+                     or record.get('episode') != state['last_validation_episode']))
+            or (state['streak'] > 0 and record is None)
+            or (state['stage'] == 'imitation_data'
+                and (state['last_validation_episode'] != -1 or state['streak'] != 0))):
         raise ValueError('checkpoint validation progress is inconsistent')
     if state['memory_capacity'] != memory.capacity or len(state['memory']) > memory.capacity:
         raise ValueError('checkpoint replay capacity mismatch')
@@ -73,10 +110,14 @@ def restore(state, model, optimizer, target_model, memory, scenarios, backend_wo
         raise ValueError('invalid checkpoint replay position')
     if set(state['case_counter']) != set(scenarios.env.case_counter):
         raise ValueError('checkpoint scenario counters mismatch')
-    if (state['backend_rng'] is None) != (backend_world is None):
+    if ((state.get('backend_rng') is None) != (backend_world is None)
+            or (state.get('backend_episode') is None) != (backend_world is None)):
         raise ValueError('checkpoint backend mismatch')
     if state['stage'] == 'reinforcement_learning' and (target_model is None or state['target_model'] is None):
         raise ValueError('missing checkpoint target model')
+    if state['cuda_rng'] is not None:
+        if not torch.cuda.is_available() or len(state['cuda_rng']) != torch.cuda.device_count():
+            raise ValueError('checkpoint CUDA device count mismatch')
     model.load_state_dict(state['model'], strict=True)
     optimizer.load_state_dict(state['optimizer'])
     if target_model is not None and state['target_model'] is not None:
@@ -90,8 +131,6 @@ def restore(state, model, optimizer, target_model, memory, scenarios, backend_wo
     random.setstate(state['python_rng'])
     torch.set_rng_state(state['torch_rng'].cpu())
     if state['cuda_rng'] is not None:
-        if not torch.cuda.is_available() or len(state['cuda_rng']) != torch.cuda.device_count():
-            raise ValueError('checkpoint CUDA device count mismatch')
         torch.cuda.set_rng_state_all(state['cuda_rng'])
     if backend_world is not None:
         backend_world.rng.bit_generator.state = copy.deepcopy(state['backend_rng'])
