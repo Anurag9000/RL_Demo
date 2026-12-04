@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -62,16 +63,29 @@ def label(expert, state):
     return {"v": float(action.v), "w": float(action.r / expert.time_step)}
 
 
-def assign_humans(state, expected):
-    # Static lidar proxies have radius 0.03 m; only detector/tracker actors
-    # with the configured 0.30 m radius participate in this matching.
-    observed = [h for h in state.human_states if float(h.radius) > 0.05]
+def assign_humans(expected, tracker, human_radius):
+    # Match only detections accepted from the current scan. joint_state may
+    # retain one-second predictions for missed detections; including those
+    # made this an invalid detector-coverage estimate. Static scan proxies are
+    # also deliberately excluded here.
+    observed = []
+    slots = []
+    for slot in np.flatnonzero(tracker.seen):
+        row = tracker.state[int(slot)]
+        observed.append(SimpleNamespace(px=float(row[0]), py=float(row[1]),
+                                        vx=float(row[2]), vy=float(row[3]),
+                                        radius=float(human_radius)))
+        slots.append(int(slot))
     if not observed or not expected:
         return []
     cost = np.asarray([[math.hypot(float(h.px) - p[0], float(h.py) - p[1])
                         for h in observed] for p in expected])
     rows, cols = linear_sum_assignment(cost)
-    return [(int(i), observed[int(j)], float(cost[i, j])) for i, j in zip(rows, cols)]
+    # Reject spatially implausible associations instead of treating every
+    # detection as a match. The configured person radius is also the fixed
+    # localization gate used in the earlier teacher forecast summaries.
+    return [(int(i), observed[int(j)], float(cost[i, j]), slots[int(j)])
+            for i, j in zip(rows, cols) if cost[i, j] <= human_radius]
 
 
 def run_cell(run_root, output_root, area, speed, case_ids, seed, device,
@@ -134,12 +148,13 @@ def run_cell(run_root, output_root, area, speed, case_ids, seed, device,
                     plugin_elapsed = sim_time + 0.1  # reset settling advances 10 x 0.01 s
                     expected = [yoyo_position(person, plugin_elapsed)
                                 for person in case["humans"]]
-                    matches = assign_humans(state, expected)
+                    matches = assign_humans(expected, env.tracker, env.human_radius)
                     short_action = label(short_teacher, state)
                     long_action = label(long_teacher, state)
                     disagrees = (abs(short_action["v"] - long_action["v"]) > 1e-8 or
                                  abs(short_action["w"] - long_action["w"]) > 1e-8)
-                    observed_by_person = {i: (h, error) for i, h, error in matches}
+                    observed_by_person = {i: (h, error, slot)
+                                          for i, h, error, slot in matches}
                     person_rows = []
                     reversal_window = False
                     for i, person in enumerate(case["humans"]):
@@ -151,7 +166,7 @@ def run_cell(run_root, output_root, area, speed, case_ids, seed, device,
                                   "true_xy_at_0p5": yoyo_position(person, plugin_elapsed + .5).tolist(),
                                   "true_xy_at_2p0": yoyo_position(person, plugin_elapsed + 2.).tolist()}
                         if match is not None:
-                            actor, error = match
+                            actor, error, slot = match
                             cv05 = math.hypot(float(actor.px) + float(actor.vx) * .5 -
                                                record["true_xy_at_0p5"][0],
                                                float(actor.py) + float(actor.vy) * .5 -
@@ -162,6 +177,7 @@ def run_cell(run_root, output_root, area, speed, case_ids, seed, device,
                                                record["true_xy_at_2p0"][1])
                             record.update({"observed_xy": [float(actor.px), float(actor.py)],
                                            "observed_vxy": [float(actor.vx), float(actor.vy)],
+                                           "track_slot": slot,
                                            "assignment_error_m": error,
                                            "cv_error_0p5_m": cv05,
                                            "cv_error_2p0_m": cv20})
@@ -177,6 +193,10 @@ def run_cell(run_root, output_root, area, speed, case_ids, seed, device,
                            "short_horizon_action_vw": [short_action["v"], short_action["w"]],
                            "label_disagreement": disagrees,
                            "within_2s_of_turnaround": reversal_window,
+                           "sensor_summary": dict(getattr(env, "last_sensor_summary", {})),
+                           "fresh_detection_track_count": int(env.tracker.seen.sum()),
+                           "active_track_count": int((np.isfinite(env.tracker.last) &
+                               ((env.tracker.stamp - env.tracker.last) <= env.tracker.expiry)).sum()),
                            "humans": person_rows}
                     rows_log.write(json.dumps(row, sort_keys=True) + "\n")
                     rows_log.flush()
