@@ -249,6 +249,18 @@ def evaluate(env, robot, policy, episodes, phase="val", first_case=None):
         raise RuntimeError("evaluation phase repeated a scenario ID within one evaluation pass")
     if scenario_seeds and (len(scenario_seeds) != episodes or len(set(scenario_seeds)) != episodes):
         raise RuntimeError("evaluation repeated a deterministic scenario-generation seed")
+    if phase == "test":
+        if (len(scenario_ids) != episodes or len(scenario_seeds) != episodes
+                or len(scenario_families) != episodes):
+            raise RuntimeError("held-out evaluation is missing per-case ID, seed, or family metadata")
+        if any(family not in ("circle_crossing", "static_block")
+               for family in scenario_families):
+            raise RuntimeError("held-out evaluation contains an unknown scenario family")
+        if first_case is not None:
+            expected_ids = ["paper-test-%d" % case for case in
+                            range(first_case, first_case + episodes)]
+            if scenario_ids != expected_ids:
+                raise RuntimeError("held-out evaluation did not preserve its requested case range")
     return {"phase": phase, "episodes": episodes, "successes": success, "collisions": collision,
             "timeouts": episodes - success - collision,
             "success_rate": success/episodes, "collision_rate": collision/episodes,
@@ -759,10 +771,11 @@ def _run_training(args, root, output):
         heldout_ids = [case for bank in heldout_banks for case in bank["scenario_ids"]]
         heldout_seeds = [seed for bank in heldout_banks
                          for seed in bank["scenario_generation_seeds"]]
-        if len(heldout_ids) != 1000 or len(set(heldout_ids)) != 1000:
+        if (len(heldout_ids) != 1000 or len(set(heldout_ids)) != 1000
+                or len(heldout_seeds) != 1000 or len(set(heldout_seeds)) != 1000):
             raise RuntimeError("held-out evaluation banks do not contain 1000 distinct scenarios")
-        if len(heldout_seeds) != 1000 or len(set(heldout_seeds)) != 1000:
-            raise RuntimeError("held-out evaluation banks do not contain 1000 distinct scenario seeds")
+        if sum(len(bank["scenario_families"]) for bank in heldout_banks) != 1000:
+            raise RuntimeError("held-out evaluation is missing scenario-family metadata")
         heldout_successes = sum(bank["successes"] for bank in heldout_banks)
         heldout_collisions = sum(bank["collisions"] for bank in heldout_banks)
         heldout = {"phase": "test", "episodes": 1000,
