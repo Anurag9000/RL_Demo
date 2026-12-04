@@ -10,7 +10,7 @@ import unittest
 SARL_ROOT = Path(__file__).resolve().parents[1] / "third_party" / "sarl"
 sys.path.insert(0, str(SARL_ROOT))
 
-from sarl_waffle.scenarios import PaperScenarios
+from sarl_waffle.scenarios import PaperScenarios, RESET_CLEARANCE_M
 
 
 class CompactCircleCrossing(unittest.TestCase):
@@ -37,7 +37,7 @@ class CompactCircleCrossing(unittest.TestCase):
                                 self.assertLessEqual(max(map(abs, position)) + radius, half - .039)
                                 for other_position, other_radius in bodies[index + 1:]:
                                     clearance = math.dist(position, other_position) - radius - other_radius
-                                    self.assertGreaterEqual(clearance, .0409)
+                                self.assertGreaterEqual(clearance, RESET_CLEARANCE_M + .0009)
                             for human in case['humans']:
                                 self.assertEqual(human['radius'], .3)
                                 self.assertEqual(human['speed'], human_speed)
@@ -48,6 +48,9 @@ class CompactCircleCrossing(unittest.TestCase):
                             self.assertAlmostEqual(
                                 math.dist(case['robot_start'][:2], case['robot_goal']),
                                 expected_goal_distance, places=6)
+                            # Reset-only safety margin must not overwrite the
+                            # configured SARL reward discomfort threshold.
+                            self.assertAlmostEqual(scenarios.env.discomfort_dist, .2)
 
     def test_same_seed_reproduces_layout_and_different_seed_changes_it(self):
         def starts(seed):

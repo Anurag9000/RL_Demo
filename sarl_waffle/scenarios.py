@@ -1,4 +1,4 @@
-"""Generate the upstream paper circle-crossing cases for Gazebo."""
+"""Generate paper circle-crossing cases for the SARL simulator adapters."""
 import configparser
 import math
 import numpy as np
@@ -7,6 +7,12 @@ from pathlib import Path
 from crowd_sim.envs.crowd_sim import CrowdSim
 from crowd_sim.envs.utils.human import Human
 from crowd_sim.envs.utils.robot import Robot
+
+
+# Match the initial-placement reserve used by the imitation teachers. This
+# constrains reset geometry only; it does not change SARL reward semantics or
+# the simulator's physical collision geometry.
+RESET_CLEARANCE_M = 0.15
 
 
 class PaperScenarios:
@@ -110,14 +116,12 @@ class PaperScenarios:
         # The upstream generator reseeds the process-global NumPy RNG. Keep
         # its reproducible case sequence without resetting policy exploration.
         random_state = np.random.get_state()
-        # The paper's 0.2 m discomfort is a reward threshold, not a physical
-        # spawn-clearance requirement. Applying it to five starts on one
-        # compact circle makes valid layouts unsampleable. Place agents with
-        # non-overlap plus a 4 cm reset margin, then restore the original SARL
-        # reward threshold immediately after reset.
+        # Use the teacher's 0.15 m social-clearance reserve for initial
+        # placement. The 0.2 m SARL discomfort is a reward threshold, not a
+        # physical collision threshold; restore it immediately after reset.
         discomfort = self.env.discomfort_dist
         try:
-            self.env.discomfort_dist = .04
+            self.env.discomfort_dist = RESET_CLEARANCE_M
             self.env.reset(phase, test_case=case)
         finally:
             self.env.discomfort_dist = discomfort
