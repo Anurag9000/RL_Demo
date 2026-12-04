@@ -27,6 +27,7 @@ from crowd_nav.utils.memory import ReplayMemory
 from crowd_nav.utils.trainer import Trainer
 from crowd_sim.envs.utils.info import ReachGoal, Collision
 from sarl_waffle.expert import WaffleORCA
+from sarl_waffle.flatland_expert import FlatlandScriptedCrowdExpert
 from sarl_waffle.arena_flatland_env import PaperArenaFlatland
 from sarl_waffle.policy import WaffleSARL
 from sarl_waffle.scenarios import PaperScenarios
@@ -412,7 +413,15 @@ def main():
     else:
         (output / "manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
     policy=policy_for(cfg,device)
-    expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
+    if backend == "arena_flatland":
+        # Arena Tween2 pedestrians follow fixed yoyo routes and do not react
+        # reciprocally to the robot. Keep the ORCA expert for Gazebo, whose
+        # SARL pedestrians are simulated as ORCA agents.
+        expert=FlatlandScriptedCrowdExpert(cfg.waffle_limits.max_linear,
+                                           cfg.waffle_limits.max_angular,
+                                           cfg.env.time_step)
+    else:
+        expert=WaffleORCA(cfg.waffle_limits.max_linear,cfg.waffle_limits.max_angular,cfg.env.time_step)
     try:
         if args.probe_steps:
             robot.set_policy(expert)
