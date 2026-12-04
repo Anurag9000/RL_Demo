@@ -271,6 +271,32 @@ class PaperArenaFlatland:
         path.write_text(yaml.safe_dump(document, sort_keys=False))
         return path, start
 
+    def _static_rectangle_model(self, index, rectangle):
+        """Write a collidable Flatland polygon equivalent to a Gazebo rectangle."""
+        import yaml
+
+        x0, y0, x1, y1 = map(float, rectangle)
+        if not all(math.isfinite(v) for v in (x0, y0, x1, y1)) or x1 <= x0 or y1 <= y0:
+            raise ValueError("invalid scenario rectangle")
+        cx, cy = (x0 + x1) / 2., (y0 + y1) / 2.
+        document = {
+            "bodies": [{
+                "name": "static_object", "pose": [0, 0, 0], "type": "static",
+                "color": [0.2, 0.8, 0.2, 0.75],
+                "footprints": [{
+                    "type": "polygon",
+                    "points": [[x0-cx, y0-cy], [x1-cx, y0-cy],
+                               [x1-cx, y1-cy], [x0-cx, y1-cy]],
+                    "layers": ["all"], "collision": True,
+                    "density": 1, "friction": 0.1, "restitution": 0,
+                    "sensor": False,
+                }],
+            }],
+        }
+        path = self.model_dir / ("static_rectangle_%02d.model.yaml" % index)
+        path.write_text(yaml.safe_dump(document, sort_keys=False))
+        return path, [cx, cy, 0.]
+
     def _reset_episode(self):
         from std_msgs.msg import Empty
 
@@ -283,6 +309,12 @@ class PaperArenaFlatland:
             self.Pose2D(float(case["robot_goal"][0]), float(case["robot_goal"][1]), 0.0),
         )
         move_publishers = []
+        for index, rectangle in enumerate(case.get("rectangles_m", [])):
+            model, center = self._static_rectangle_model(index, rectangle)
+            before = len(self.obstacles.obstacle_name_list)
+            self.obstacles.register_obstacles(1, str(model), center)
+            if len(self.obstacles.obstacle_name_list) != before + 1:
+                raise RuntimeError("Arena failed to spawn static rectangle %d" % index)
         for index, person in enumerate(case["humans"]):
             model, start = self._human_model(index, person)
             before = len(self.obstacles.obstacle_name_list)
@@ -423,8 +455,14 @@ class PaperArenaFlatland:
             "temporal_edges": np.asarray([vx, vy], dtype=np.float32),
             "visible_masks": self.tracker.seen.copy(),
         }
-        self.current = joint_state(observation, self.tracker, self.human_radius,
-                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range)
+        self.current = joint_state(
+            observation, self.tracker, self.human_radius, retain_predicted=True,
+            max_range=self.cfg.robot.sensor_range,
+            static_scan=(raw, float(scan.angle_min), float(scan.angle_increment),
+                         float(scan.range_min), float(scan.range_max)),
+            scan_pose=(float(pose.x), float(pose.y), float(pose.theta)),
+            robot_radius=self.cfg.robot.radius,
+        )
         return self.current
 
     def reset(self, phase, case_index=None):

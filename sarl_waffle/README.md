@@ -14,9 +14,15 @@ The extra in-place rotations, bounded differential drive, tracked observation
 input, constant-velocity one-step prediction, motor and safety gate, and
 120-second limit are adaptations to the Waffle Pi. The paper uses holonomic
 commands, simulator lookahead, ground-truth coordinates and a 25-second limit.
-The simulation uses paper circle-crossing scenes; it does not train a general
-static-obstacle navigation task. The source profile is illustrative and is not
-an empirical calibration of a specific physical robot.
+The training and held-out scenario banks retain the five-person paper
+circle-crossing cases and add one deterministic static-block case in every
+four. Rectangles are spawned as collidable Gazebo boxes and Arena Flatland
+polygons. SARL receives scan-derived stationary obstacle proxies in addition
+to detected-person tracks; the policy receives no simulator map or rectangle
+truth. This is a bounded static-block navigation task, not a general map
+planner. Live obstacle recovery and trained-policy performance still require
+simulator qualification. The source profile is illustrative and is not an
+empirical calibration of a specific physical robot.
 
 The server runtime requires Gym 0.26.2 and Python-RVO2 (commit
 c2c46ba8d59556aa10faf03479293236efea154d), plus the existing Waffle Gazebo,

@@ -59,6 +59,16 @@ class SARLRoomBoundsTests(unittest.TestCase):
                         self.assertEqual(len(case["humans"]), 5)
                         self.assertAlmostEqual(case["robot_start"][1],
                                                -case["robot_goal"][1])
+                        for x0, y0, x1, y1 in case["rectangles_m"]:
+                            self.assertLessEqual(max(abs(x0), abs(x1)), half)
+                            self.assertLessEqual(max(abs(y0), abs(y1)), half)
+                            sx, sy = case["robot_start"][:2]
+                            gx, gy = case["robot_goal"]
+                            for x, y in ((sx, sy), (gx, gy),
+                                         *[tuple(person["start"]) for person in case["humans"]]):
+                                dx = max(x0 - x, 0., x - x1)
+                                dy = max(y0 - y, 0., y - y1)
+                                self.assertGreaterEqual(math.hypot(dx, dy), radius + .04)
 
 
 if __name__ == "__main__":

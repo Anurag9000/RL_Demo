@@ -17,3 +17,12 @@ class World(unittest.TestCase):
             self.assertIsNotNone(root.find("world/model[@name='target_0']"))
             with self.assertRaises(ValueError):
                 build(path,rectangles=[[1.,1.,0.,0.]])
+
+    def test_static_block_family_becomes_collidable_gazebo_box(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'model.sdf'
+            path.write_text('<sdf version="1.8"><model name="turtlebot3_waffle_pi"><plugin filename="gz-sim-diff-drive-system"><wheel_radius>0.033</wheel_radius><topic>cmd_vel</topic></plugin></model></sdf>')
+            root=build(path,arena=1.2,rectangles=[[-.12,-.34,.12,.34]])
+            block=root.find("world/model[@name='obstacle_0']")
+            self.assertIsNotNone(block)
+            self.assertEqual(block.findtext('link/collision/geometry/box/size'),'0.24 0.68 1.5')

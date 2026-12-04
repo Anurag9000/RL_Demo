@@ -43,6 +43,7 @@ class PaperScenarios:
             raise ValueError("room has no usable square-crossing area")
         config.set("sim", "square_width", str(square_width))
         self.env.configure(config)
+        self.room_half_extent = half
         # Keep held-out cases shared for comparisons while assigning each
         # training seed a reproducible, distinct starting point in the paper
         # training-case sequence.
@@ -124,11 +125,28 @@ class PaperScenarios:
         case_id = (self.env.case_counter[phase] - 1) % self.env.case_size[phase]
         self.last_case_id = "paper-" + phase + "-" + str(case_id)
         self.last_case_seed = self.env.last_case_seed
+        # Preserve the paper circle-crossing cases as the majority family and
+        # add a reproducible static-block variant to every split. The block is
+        # centered on the nominal crossing line; all spawn/goal generation,
+        # people count/radius/speed, room bounds, and episode clocks remain the
+        # same. Three in four cases stay unmodified for direct comparison.
+        layout_id = case_id if case is None else int(case)
+        obstacle_case = layout_id % 4 == 3
+        self.last_case_family = "static_block" if obstacle_case else "circle_crossing"
+        rectangles = []
+        if obstacle_case:
+            half_width = min(.12, self.room_half_extent * .11)
+            half_length = min(.34, self.room_half_extent * .31)
+            if (layout_id // 4) % 2:
+                rectangles = [[-half_length, -half_width, half_length, half_width]]
+            else:
+                rectangles = [[-half_width, -half_length, half_width, half_length]]
         return dict(id=self.last_case_id,
                     split="validation" if phase == "val" else phase,
                     scenario_seed=self.last_case_seed,
+                    family=self.last_case_family,
                     robot_start=[float(robot.px),float(robot.py),float(robot.theta)],
-                    robot_goal=[float(robot.gx),float(robot.gy)], rectangles_m=[],
+                    robot_goal=[float(robot.gx),float(robot.gy)], rectangles_m=rectangles,
                     humans=[dict(start=[float(h.px),float(h.py)], radius=float(h.radius),
                                  speed=float(h.v_pref),
                                  waypoints=[[float(h.gx),float(h.gy)],[float(h.gx),float(h.gy)]])

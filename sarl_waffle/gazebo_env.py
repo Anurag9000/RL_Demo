@@ -38,8 +38,14 @@ class PaperGazebo:
         case = self.scenarios.generate(phase, case=case_index)
         obs = self.world.reset(case)
         self.global_time = 0.
+        raw, frame = self.world.scan
+        pose = self.world.state["odom"]
         self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius,
-                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range)
+                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range,
+                                   static_scan=(raw, frame['angle_min'], frame['angle_step'],
+                                                frame['min'], frame['max']),
+                                   scan_pose=pose, robot_radius=self.cfg.robot.radius,
+                                   scan_offset=self.world.laser_offset())
         return self.current
 
     def _crowd_velocities(self):
@@ -75,7 +81,12 @@ class PaperGazebo:
             reward, done, info = 0., False, Nothing()
         self.global_time += self.time_step
         self.current = joint_state(obs, self.world.tracker, self.cfg.humans.radius,
-                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range)
+                                   retain_predicted=True, max_range=self.cfg.robot.sensor_range,
+                                   static_scan=(self.world.scan[0], self.world.scan[1]['angle_min'],
+                                                self.world.scan[1]['angle_step'],
+                                                self.world.scan[1]['min'], self.world.scan[1]['max']),
+                                   scan_pose=self.world.state['odom'], robot_radius=self.cfg.robot.radius,
+                                   scan_offset=self.world.laser_offset())
         return self.current, reward, done, info
 
     def onestep_lookahead(self, action):

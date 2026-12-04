@@ -34,6 +34,10 @@ def main():
     assert len(set(ids)) == 1000 and len(set(seeds)) == 1000
     assert len(set(signatures)) == 1000
     assert all(row["scenario_seed"] >= 1000 for row in bank0 + bank1)
+    assert sum(row["family"] == "static_block" for row in bank0) == 125
+    assert sum(row["family"] == "static_block" for row in bank1) == 125
+    assert all(len(row["rectangles_m"]) == (1 if row["family"] == "static_block" else 0)
+               for row in bank0 + bank1)
 
     train = PaperScenarios(seed=0, room_area_m2=5.)
     first_train = train.generate("train")
@@ -71,6 +75,7 @@ def main():
     report = evaluate(fake, FakeRobot(), FakePolicy(), 3, phase="test", first_case=500)
     assert fake.requested_cases == [500, 501, 502]
     assert report["scenario_generation_seeds"] == [1500, 1501, 1502]
+    assert report["scenario_family_counts"] == {}
     assert report["successes"] == 3
     print("PASS 100 validation cases and two disjoint 500-case held-out banks")
     print("PASS held-out generation seeds 1000-1999; train seed range starts at 2000")
