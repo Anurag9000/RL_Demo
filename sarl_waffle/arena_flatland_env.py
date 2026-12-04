@@ -124,6 +124,15 @@ def validate_flatland_sensor_timing(scan_stamp, odom_stamp, sim_time,
     return skew, max(0.0, age)
 
 
+def validate_post_reset_scan(scan_stamp, reset_scan_floor):
+    """Require reset's first policy scan to come from after scene replacement."""
+    stamp, floor = float(scan_stamp), float(reset_scan_floor)
+    if not math.isfinite(stamp) or not math.isfinite(floor):
+        raise ValueError("non-finite Flatland reset scan timestamp")
+    if stamp <= floor:
+        raise ValueError("Flatland scan does not advance beyond the reset boundary")
+
+
 class PaperArenaFlatland:
     """PaperGazebo-compatible runner backed by the pinned Arena Flatland env."""
 
@@ -157,6 +166,7 @@ class PaperArenaFlatland:
         self.case_size = {"val": 100, "test": 1000}
         self.current = None
         self.last_sensor_summary = {}
+        self._reset_scan_floor = None
         self.human_radius = float(config.humans.radius)
         self.track_slots = max(5, int(config.sim.human_num))
         self.tracker = Tracker(self.track_slots)
@@ -343,6 +353,13 @@ class PaperArenaFlatland:
         case = self._next_case
         if case is None:
             raise RuntimeError("Arena reset has no generated episode case")
+        # The task reset runs after FlatlandEnv's reset machinery. Capture the
+        # latest pre-replacement sensor stamp here so a queued observation from
+        # the prior scene cannot pass the ordinary 200 ms age test.
+        prior_stamp = getattr(self.env.observation_collector, "_scan_stamp", None)
+        self._reset_scan_floor = (
+            float(prior_stamp) if prior_stamp is not None else None
+        )
         self.obstacles.remove_obstacles()
         self.robot_manager.set_start_pos_goal_pos(
             self.Pose2D(*[float(v) for v in case["robot_start"]]),
@@ -411,27 +428,36 @@ class PaperArenaFlatland:
             raise RuntimeError("Arena has not produced a timestamped LaserScan")
         self._ensure_detector(scan)
         stamp = float(collector._scan_stamp)
-        if self.tracker.stamp is not None and stamp <= self.tracker.stamp:
+        freshness_floor = self.tracker.stamp
+        if self._reset_scan_floor is not None:
+            freshness_floor = (self._reset_scan_floor if freshness_floor is None else
+                               max(float(freshness_floor), self._reset_scan_floor))
+        if freshness_floor is not None and stamp <= freshness_floor:
             # ROS callbacks may arrive after the step service returns. Give
             # the collector a bounded opportunity to pair the already-published
             # scan and odometry without advancing the simulation again.
             deadline = time.monotonic() + 2.0
-            while stamp <= self.tracker.stamp and time.monotonic() < deadline:
+            while stamp <= freshness_floor and time.monotonic() < deadline:
                 paired_scan, paired_pose = collector.get_sync_obs()
                 if paired_scan is not None and paired_pose is not None:
                     collector._scan, collector._robot_pose = paired_scan, paired_pose
                     scan, pose, twist = paired_scan, paired_pose, collector._robot_vel
                     stamp = float(collector._scan_stamp)
-                if stamp <= self.tracker.stamp:
+                if stamp <= freshness_floor:
                     time.sleep(0.01)
-            if stamp <= self.tracker.stamp:
-                raise RuntimeError("Arena returned a stale or non-increasing synchronized scan")
+            if stamp <= freshness_floor:
+                raise RuntimeError(
+                    "Arena observation failed sensor freshness validation: "
+                    "no scan newer than tracker/reset boundary"
+                )
         odom_stamp = getattr(collector, "_paired_odom_stamp", None)
         try:
             skew, age = validate_flatland_sensor_timing(
                 stamp, odom_stamp, self.rospy.Time.now().to_sec(),
                 self.sensor_sync_slop_s, self.sensor_max_age_s,
             )
+            if self._reset_scan_floor is not None:
+                validate_post_reset_scan(stamp, self._reset_scan_floor)
         except (TypeError, ValueError) as exc:
             self.last_sensor_summary = {
                 "scan_stamp_s": stamp,
@@ -556,6 +582,7 @@ class PaperArenaFlatland:
                         "cannot retry stale Flatland reset without a stable scenario index"
                     ) from exc
                 continue
+            self._reset_scan_floor = None
             self._initial_outcome = classify_initial_terminal(
                 collector._scan.ranges, collector._robot_pose, self._goal_pose,
                 self.cfg.robot.radius, self.cfg.robot.radius,

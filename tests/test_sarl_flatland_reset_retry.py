@@ -9,7 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party" / "sarl"))
 sys.path.insert(0, str(ROOT))
 
-from sarl_waffle.arena_flatland_env import PaperArenaFlatland
+from sarl_waffle.arena_flatland_env import (
+    PaperArenaFlatland,
+    validate_post_reset_scan,
+)
 
 
 class FakeScenarios:
@@ -25,6 +28,13 @@ class FakeScenarios:
 
 
 class FlatlandResetRetryTests(unittest.TestCase):
+    def test_post_reset_scan_must_strictly_advance_past_pre_reset_stamp(self):
+        self.assertIsNone(validate_post_reset_scan(10.01, 10.0))
+        with self.assertRaisesRegex(ValueError, "reset boundary"):
+            validate_post_reset_scan(10.0, 10.0)
+        with self.assertRaisesRegex(ValueError, "reset boundary"):
+            validate_post_reset_scan(9.99, 10.0)
+
     def make_adapter(self, observation_side_effect):
         adapter = PaperArenaFlatland.__new__(PaperArenaFlatland)
         adapter.scenarios = FakeScenarios()
