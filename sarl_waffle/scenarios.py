@@ -68,33 +68,34 @@ class PaperScenarios:
         robot_radius = float(self.env.robot.radius)
         human_radius = float(self.env.config.getfloat("humans", "radius"))
         epsilon = 1e-3
-        human_separation = 2. * human_radius + epsilon
-        robot_separation = robot_radius + human_radius + epsilon
+        reset_margin = float(self.env.discomfort_dist)
+        human_separation = 2. * human_radius + reset_margin + epsilon
+        robot_separation = robot_radius + human_radius + reset_margin + epsilon
         if human_num < 1 or human_num > 6:
             raise ValueError("compact circle-crossing placement supports one to six humans")
         human_step = math.degrees(2. * math.asin(min(1., human_separation / (2. * radius))))
         robot_exclusion = math.degrees(2. * math.asin(min(1., robot_separation / (2. * radius))))
-        safe_half_angle = 90. - robot_exclusion
-        first_count = (human_num + 1) // 2
-        second_count = human_num - first_count
-        first_span = (first_count - 1) * human_step / 2.
-        second_span = (second_count - 1) * human_step / 2.
-        phase_room_deg = min(safe_half_angle - first_span, safe_half_angle - second_span)
-        if phase_room_deg < -1e-7:
-            raise ValueError("room is too small for non-overlapping SARL circle-crossing starts")
-        phase_room = math.radians(max(0., phase_room_deg))
-        phase = np.random.uniform(-phase_room, phase_room)
-        crowded_side = -1. if np.random.random() < .5 else 1.
-        centers = [0. if crowded_side > 0 else math.pi,
-                   math.pi if crowded_side > 0 else 0.]
-        counts = [first_count, second_count]
+        # Arrange the robot and people as consecutive points on the shared
+        # circle. The previous two-opposite-arcs construction only checked
+        # millimetre body non-overlap: it ignored the .04 m reset margin set
+        # in generate(), leaving some 5 m^2 starts at near-contact. Sampling
+        # the available angular slack preserves the circle-crossing task and
+        # guarantees the configured robot-human and human-human clearances.
+        minimum_gaps = np.asarray(
+            [math.radians(robot_exclusion)]
+            + [math.radians(human_step)] * (human_num - 1)
+            + [math.radians(robot_exclusion)], dtype=np.float64)
+        slack = 2. * math.pi - float(minimum_gaps.sum())
+        if slack < -1e-7:
+            raise ValueError("room is too small for configured SARL circle-crossing reset margin")
+        if slack < 0.:
+            slack = 0.
+        gaps = minimum_gaps + slack * np.random.dirichlet(np.ones(human_num + 1))
+        robot_angle = math.atan2(float(self.env.robot.py), float(self.env.robot.px))
         angles = []
-        for center, count in zip(centers, counts):
-            if count == 0:
-                continue
-            local_phase = phase if len(angles) == 0 else -phase
-            offsets = [(i - (count - 1) / 2.) * human_step for i in range(count)]
-            angles.extend(center + local_phase + math.radians(offset) for offset in offsets)
+        for gap in gaps[:-1]:
+            robot_angle += float(gap)
+            angles.append(robot_angle)
         np.random.shuffle(angles)
         self.env.humans = []
         for angle in angles:
